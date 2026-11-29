@@ -73,7 +73,7 @@ export default async function MasterPage() {
   const { data: accountRows } = await supabase
     .from("accounts")
     .select(
-      "id, name, plan, owner_user_id, livekit_server_id, created_at, trial_ends_at",
+      "id, name, plan, owner_user_id, livekit_server_id, livekit_server_pin, created_at, trial_ends_at",
     )
     .order("created_at", { ascending: false });
 
@@ -140,6 +140,7 @@ export default async function MasterPage() {
     plan: a.plan as PlanId,
     ownerEmail: ownerEmailByUserId.get(a.owner_user_id) ?? "",
     livekitServerId: a.livekit_server_id,
+    livekitServerPin: a.livekit_server_pin,
     createdAt: a.created_at,
   }));
 

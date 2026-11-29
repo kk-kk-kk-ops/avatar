@@ -4406,6 +4406,174 @@ create policy "room-logos: owner insert raw"
 
 
 -- ============================================================
+-- 29. LiveKitサーバーの振り分け(②-b)段階①(docs/livekit-room-placement-plan.md、
+--     supabase/migrations/2026-11-28_livekit_room_placement.sql、未適用)
+-- ============================================================
+
+-- (1) accounts.livekit_server_pin列を追加する(null可・既定null)。
+--     既存行は全部nullのまま(4-4節の訂正どおり、livekit_server_idとは
+--     役割を完全に分ける)。
+alter table public.accounts
+  add column if not exists livekit_server_pin text;
+
+-- (2) 1b節のprevent_privileged_column_self_write()を、livekit_server_pinの
+--     保護を足した版に上書きする(25節のcan_access_avatar_room_topicと
+--     同じやり方)。1b節の定義には触れず、ここで足した2か所
+--     (「2026-11-28追加」のコメントの箇所)以外は1b節と一字一句同じ。
+create or replace function public.prevent_privileged_column_self_write()
+returns trigger
+language plpgsql
+set search_path = public
+as $$
+begin
+  if auth.role() = 'service_role'
+     or current_setting('is_superuser', true) = 'on'
+     or auth.role() is null then
+    return new;
+  end if;
+
+  if tg_table_name = 'profiles' then
+    if tg_op = 'INSERT' then
+      if new.role is not null or new.is_master is true then
+        raise exception 'role/is_masterはこの経路からは設定できません';
+      end if;
+      if new.account_id is not null then
+        raise exception 'account_idはこの経路からは設定できません';
+      end if;
+    elsif tg_op = 'UPDATE' then
+      if new.role is distinct from old.role
+         or new.is_master is distinct from old.is_master then
+        raise exception 'role/is_masterはこの経路からは変更できません';
+      end if;
+      if new.account_id is distinct from old.account_id then
+        raise exception 'account_idはこの経路からは変更できません';
+      end if;
+    end if;
+  elsif tg_table_name = 'accounts' then
+    if tg_op = 'INSERT' then
+      if new.plan is distinct from 'free' then
+        raise exception '新規契約はfreeプランでのみ作成できます';
+      end if;
+      if new.trial_ends_at is not null or new.trial_used is true then
+        raise exception 'trial_ends_at/trial_usedはこの経路からは設定できません';
+      end if;
+      if new.stripe_customer_id is not null
+         or new.stripe_subscription_id is not null then
+        raise exception 'stripe_customer_id/stripe_subscription_idはこの経路からは設定できません';
+      end if;
+      -- 2026-11-28追加(②-b段階①): livekit_server_pinもINSERT時の設定を
+      -- 禁止する。正規のINSERT(新規アカウント作成)はこの列を設定せず、
+      -- 既定のnullのままにする。
+      if new.livekit_server_pin is not null then
+        raise exception 'livekit_server_pinはこの経路からは設定できません';
+      end if;
+    elsif tg_op = 'UPDATE' then
+      if new.plan is distinct from old.plan then
+        raise exception 'planはこの経路からは変更できません';
+      end if;
+      if new.trial_ends_at is distinct from old.trial_ends_at
+         or new.trial_used is distinct from old.trial_used then
+        raise exception 'trial_ends_at/trial_usedはこの経路からは変更できません';
+      end if;
+      if new.stripe_customer_id is distinct from old.stripe_customer_id
+         or new.stripe_subscription_id is distinct from old.stripe_subscription_id then
+        raise exception 'stripe_customer_id/stripe_subscription_idはこの経路からは変更できません';
+      end if;
+      if new.livekit_server_id is distinct from old.livekit_server_id then
+        raise exception 'livekit_server_idはこの経路からは変更できません';
+      end if;
+      -- 2026-11-28追加(②-b段階①): livekit_server_pinのUPDATE時の変更も
+      -- 同じ理由(マスター画面からの正規の変更はservice_role経由にする、
+      -- app/master/actions.ts参照)で拒否する。
+      if new.livekit_server_pin is distinct from old.livekit_server_pin then
+        raise exception 'livekit_server_pinはこの経路からは変更できません';
+      end if;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+-- (3) livekit_room_claims表(4-1節)。このルームが今どの台で開いているかを
+--     長く記録する表ではなく、2人以上がほぼ同時に3節(c)の計算に到達した
+--     時に同じ台へ揃えるためだけの、短命な目印。
+create table if not exists public.livekit_room_claims (
+  room_id uuid primary key references public.rooms(id) on delete cascade,
+  server_id text not null,
+  last_used_at timestamptz not null default now()
+);
+alter table public.livekit_room_claims enable row level security;
+
+-- 通常の利用者(authenticated/anon)向けの読み書きポリシーは意図的に
+-- 一切作らない。service_role経由(下の2関数、またはAPI Route側の
+-- service_roleクライアント)からのみ読み書きする。ポリシーが無いだけでは
+-- テーブル単位のGRANTが残っていると紛らわしいため、権限もはっきり
+-- 剥がしておく。
+revoke all on table public.livekit_room_claims from public, anon, authenticated;
+grant select, insert, update, delete on table public.livekit_room_claims to service_role;
+
+-- (4) claim_livekit_room_server(4-2節(1))。3節(c)で初めて台を選ぶ時に
+--     呼ぶ。2人以上がほぼ同時にここへ到達した場合、先に書き込めた方の
+--     server_idに両方を揃える(race_window_seconds、既定90秒、以内の
+--     既存の記録は上書きしない)。
+create or replace function public.claim_livekit_room_server(
+  p_room_id uuid,
+  p_server_id text,
+  p_race_window_seconds int default 90
+)
+returns text
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  v_server_id text;
+begin
+  insert into public.livekit_room_claims (room_id, server_id, last_used_at)
+  values (p_room_id, p_server_id, now())
+  on conflict (room_id) do update
+    set server_id = excluded.server_id, last_used_at = excluded.last_used_at
+    where public.livekit_room_claims.last_used_at
+      < now() - (p_race_window_seconds || ' seconds')::interval;
+
+  select server_id into v_server_id
+  from public.livekit_room_claims
+  where room_id = p_room_id;
+
+  return v_server_id;
+end;
+$$;
+
+revoke all on function public.claim_livekit_room_server(uuid, text, int) from public;
+revoke all on function public.claim_livekit_room_server(uuid, text, int) from anon;
+revoke all on function public.claim_livekit_room_server(uuid, text, int) from authenticated;
+grant execute on function public.claim_livekit_room_server(uuid, text, int) to service_role;
+
+-- (5) touch_livekit_room_claim(4-2節(2))。3節(0)(a)(b)で既に決まった台を、
+--     トークンを発行するたびに毎回反映するだけの、無条件の上書き。
+create or replace function public.touch_livekit_room_claim(
+  p_room_id uuid,
+  p_server_id text
+)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  insert into public.livekit_room_claims (room_id, server_id, last_used_at)
+  values (p_room_id, p_server_id, now())
+  on conflict (room_id) do update
+    set server_id = excluded.server_id, last_used_at = excluded.last_used_at;
+$$;
+
+revoke all on function public.touch_livekit_room_claim(uuid, text) from public;
+revoke all on function public.touch_livekit_room_claim(uuid, text) from anon;
+revoke all on function public.touch_livekit_room_claim(uuid, text) from authenticated;
+grant execute on function public.touch_livekit_room_claim(uuid, text) to service_role;
+
+
+-- ============================================================
 -- 完了。もう一度実行しても壊れないので、迷ったらこのファイルだけ
 -- 実行し直せば現在の機能に必要な状態に揃います。
 -- ============================================================

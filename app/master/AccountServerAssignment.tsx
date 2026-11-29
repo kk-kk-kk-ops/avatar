@@ -3,14 +3,21 @@
 import { useState, useTransition } from "react";
 import type { AccountSummary, PlanId } from "@/lib/types";
 import { PLANS } from "@/lib/types";
-import { LIVEKIT_SERVERS, DEFAULT_LIVEKIT_SERVER_ID } from "@/lib/livekitServers";
+import { LIVEKIT_SERVERS } from "@/lib/livekitServers";
 import { updateAccountLivekitServer } from "./actions";
 
-// 契約(アカウント)一覧と、各契約に固定で割り当てられた物理LiveKitサーバーを
-// 表示・変更する。単一送信元からの同時接続50人規模でWebARENA Indigo側の
-// 遮断が発生することが判明したため、契約は作成時点で固定サーバーに割り当てる
-// 方式にしている(deploy/livekit/LOAD_TEST_PLAN.md参照)。同一会社が複数契約
-// する場合は、ここで手動に別サーバーへ振り分けることを想定している。
+// 自動(指定なし)を表す選択肢の値。accounts.livekit_server_pinのnullに
+// 対応する(<select>はnullを値に持てないため、空文字で表す)。
+const AUTO_VALUE = "";
+
+// 契約(アカウント)一覧と、各契約を手動で固定する物理LiveKitサーバー
+// (accounts.livekit_server_pin)を表示・変更する(②-b段階①)。
+// 2026-11-28変更: 以前はここでlivekit_server_id(契約作成時に自動で
+// 割り当てられ、常に値が入っている列)を直接書き換えていたが、②-bでは
+// 「固定指定が無ければ入室のたびに自動で振り分ける」設計にするため、
+// 新しい列livekit_server_pin(null可、既定null)を専用に使う
+// (docs/livekit-room-placement-plan.md 4-4節)。livekit_server_idは
+// 作成時点の参考表示として残す。
 export default function AccountServerAssignment({
   accounts,
 }: {
@@ -20,10 +27,14 @@ export default function AccountServerAssignment({
     <div>
       <p className="mb-1 text-xs font-semibold text-slate-500">アカウント一覧</p>
       <p className="mb-3 text-xs text-slate-400">
-        契約(アカウント)ごとに、実際に接続する物理LiveKitサーバーを固定で割り当てます。
+        契約(アカウント)ごとに、実際に接続する物理LiveKitサーバーを固定で割り当てられます。
         同一の会社・教室が複数契約している場合は、それぞれ別のサーバーへ割り当ててください
         (同じサーバーに集中すると、単一の共有回線から同時に大人数が接続した際に
-        WebARENA Indigo側の通信遮断が起きるリスクがあります)。
+        WebARENA Indigo側の通信遮断が起きるリスクがあります)。「自動(指定なし)」の
+        ままなら、入室の時にその都度、空いているサーバーへ自動で振り分けられます。
+      </p>
+      <p className="mb-3 text-xs text-amber-600">
+        ※ 今はまだ入室の時の台の選び方に使われません(段階②で使われるようになります)。
       </p>
       {accounts.length === 0 ? (
         <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
@@ -38,7 +49,8 @@ export default function AccountServerAssignment({
                 <th className="px-3 py-2 font-semibold">オーナー</th>
                 <th className="px-3 py-2 font-semibold">プラン</th>
                 <th className="px-3 py-2 font-semibold">作成日</th>
-                <th className="px-3 py-2 font-semibold">割り当てサーバー</th>
+                <th className="px-3 py-2 font-semibold">作成時の割り当て(参考)</th>
+                <th className="px-3 py-2 font-semibold">割り当てサーバー(固定指定)</th>
               </tr>
             </thead>
             <tbody>
@@ -54,20 +66,21 @@ export default function AccountServerAssignment({
 }
 
 function AccountRow({ account }: { account: AccountSummary }) {
-  const [serverId, setServerId] = useState(
-    account.livekitServerId ?? DEFAULT_LIVEKIT_SERVER_ID,
-  );
+  const [serverPin, setServerPin] = useState(account.livekitServerPin ?? AUTO_VALUE);
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
 
   const handleChange = (e: React.ChangeEvent<HTMLSelectElement>) => {
     const next = e.target.value;
-    setServerId(next);
+    setServerPin(next);
     setError(null);
     setSaved(false);
     startTransition(async () => {
-      const result = await updateAccountLivekitServer(account.id, next);
+      const result = await updateAccountLivekitServer(
+        account.id,
+        next === AUTO_VALUE ? null : next,
+      );
       if (!result.ok) {
         setError(result.error);
         return;
@@ -76,6 +89,11 @@ function AccountRow({ account }: { account: AccountSummary }) {
       setTimeout(() => setSaved(false), 2000);
     });
   };
+
+  const createdAssignmentLabel =
+    LIVEKIT_SERVERS.find((s) => s.id === account.livekitServerId)?.label ??
+    account.livekitServerId ??
+    "—";
 
   return (
     <tr className="border-b border-slate-50 last:border-0">
@@ -87,14 +105,16 @@ function AccountRow({ account }: { account: AccountSummary }) {
       <td className="px-3 py-2 text-slate-400">
         {new Date(account.createdAt).toLocaleDateString("ja-JP")}
       </td>
+      <td className="px-3 py-2 text-slate-400">{createdAssignmentLabel}</td>
       <td className="px-3 py-2">
         <div className="flex items-center gap-2">
           <select
-            value={serverId}
+            value={serverPin}
             onChange={handleChange}
             disabled={pending}
             className="rounded border border-slate-300 px-2 py-1 text-xs outline-none focus:border-slate-500 disabled:opacity-60"
           >
+            <option value={AUTO_VALUE}>自動(指定なし)</option>
             {LIVEKIT_SERVERS.map((server) => (
               <option key={server.id} value={server.id}>
                 {server.label}

@@ -5,6 +5,8 @@ import { redirect } from "next/navigation";
 import sharp from "sharp";
 import { createClient as createSupabaseClient } from "@supabase/supabase-js";
 import { createClient } from "@/lib/supabase/server";
+import { createServiceRoleClient } from "@/lib/supabase/serviceRole";
+import { LIVEKIT_SERVERS } from "@/lib/livekitServers";
 import type {
   Obstacle,
   MeetingZone,
@@ -407,22 +409,37 @@ export async function updateAvatarSize(sizePx: number): Promise<ActionResult> {
   return { ok: true };
 }
 
-// 契約(アカウント)に固定で割り当てる物理LiveKitサーバーを、マスターが
-// 手動で変更する。同一会社が複数契約する場合に、それぞれを別サーバーへ
-// 固定する目的(単一送信元からの同時接続が1サーバーに集中しないようにする)
-// で使う。serverIdにnullを渡すと「未割り当て(デフォルトサーバーを使う)」
-// に戻せる。
+// 契約(アカウント)を特定の物理LiveKitサーバーへ手動で固定する
+// (accounts.livekit_server_pin、②-b段階①)。同一会社が複数契約する場合に、
+// それぞれを別サーバーへ固定する目的(単一送信元からの同時接続が1サーバーに
+// 集中しないようにする)で使う。serverIdにnullを渡すと「指定なし(自動で
+// 振り分ける)」に戻せる。
+// 2026-11-28変更: livekit_server_pinはprevent_privileged_column_self_write
+// トリガー(②-b段階①)でservice_role以外からの変更を拒否しているため、
+// 通常のRLSクライアント(requireMasterが返すsupabase)で書き込んでも
+// トリガーに拒否されてしまう。以前のlivekit_server_id書き込みも、
+// マスターはそのアカウントの持ち主(owner_user_id)ではないため実は
+// RLSの対象行に当たらず0行更新のまま成功扱いになっていた(前回調査B-5)。
+// 書き込みはcreateServiceRoleClient()で行い、更新した行数も確認する。
 export async function updateAccountLivekitServer(
   accountId: string,
   serverId: string | null,
 ): Promise<ActionResult> {
-  const { supabase } = await requireMaster();
+  await requireMaster();
 
-  const { error } = await supabase
+  if (serverId !== null && !LIVEKIT_SERVERS.some((s) => s.id === serverId)) {
+    return { ok: false, error: "存在しないサーバーIDです" };
+  }
+
+  const { data, error } = await createServiceRoleClient()
     .from("accounts")
-    .update({ livekit_server_id: serverId })
-    .eq("id", accountId);
+    .update({ livekit_server_pin: serverId })
+    .eq("id", accountId)
+    .select("id");
   if (error) return { ok: false, error: "サーバー割り当ての変更に失敗しました" };
+  if (!data || data.length === 0) {
+    return { ok: false, error: "対象のアカウントが見つかりませんでした" };
+  }
 
   revalidatePath("/master");
   return { ok: true };

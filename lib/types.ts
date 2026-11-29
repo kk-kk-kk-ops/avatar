@@ -262,7 +262,13 @@ export type AccountSummary = {
   name: string;
   plan: PlanId;
   ownerEmail: string;
+  // 契約を作った時点でラウンドロビンで自動割り当てられたサーバー
+  // (参考表示のみ、②-b導入後は振り分けに使われない。
+  // lib/accountProvisioning.ts参照)。
   livekitServerId: string | null;
+  // マスターが手動で固定した割り当て(②-b段階①、accounts.livekit_server_pin)。
+  // nullなら固定指定なし(段階②導入後は自動で振り分けられる)。
+  livekitServerPin: string | null;
   createdAt: string;
 };
 
