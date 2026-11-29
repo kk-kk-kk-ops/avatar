@@ -409,8 +409,10 @@ async function renderRoomListCard(
 // ための動的メタデータ。タイトル・アイコンはブラウザタブ表示と統一する
 // ため、招待の有無に関わらず常に「Globy」で固定する(openGraphは親
 // (layout.tsx)のオブジェクトを丸ごと上書きするため、siteName・画像も
-// ここで明示し直す必要がある)。招待者名が取得できない場合は何も返さず、
-// layout.tsxの既定メタデータ(タイトル・説明とも「Globy」側)へ委ねる。
+// ここで明示し直す必要がある)。titleはabsoluteで指定し、layout.tsxの
+// title.template(「%s｜Globy」)が付いて「Globy｜Globy」になるのを防ぐ
+// (2026-11-29)。招待者名が取得できない場合は何も返さず、layout.tsxの
+// 既定メタデータ(タイトル・説明とも「Globy」側)へ委ねる。
 export async function generateMetadata({
   searchParams,
 }: {
@@ -430,7 +432,7 @@ export async function generateMetadata({
   const title = "Globy";
   const description = `${inviterName}さんから招待されました`;
   return {
-    title,
+    title: { absolute: title },
     description,
     openGraph: {
       title,

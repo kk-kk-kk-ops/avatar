@@ -17,8 +17,10 @@ export const metadata: Metadata = {
   // SEO設定)。ページ自身が「Globy」を含む完全な見出しを出したい場合は、
   // 子ページ側でtitle: { absolute: "..." }を使ってtemplateを無効化する
   // (app/lp/page.tsx参照)。
+  // 2026-11-29:運営者の希望で、タブの表示をGlobyだけにした。検索向けの
+  // /lpはabsoluteで長い名前のまま。
   title: {
-    default: "Globy(グロビー)｜アバターで集まるオンラインオフィス",
+    default: "Globy",
     template: "%s｜Globy",
   },
   // 指示文の原文は「まずは30日間無料で試せます」だったが、TRIAL_DAYS
