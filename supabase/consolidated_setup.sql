@@ -4407,7 +4407,7 @@ create policy "room-logos: owner insert raw"
 
 -- ============================================================
 -- 29. LiveKitサーバーの振り分け(②-b)段階①(docs/livekit-room-placement-plan.md、
---     supabase/migrations/2026-11-28_livekit_room_placement.sql、未適用)
+--     supabase/migrations/2026-11-28_livekit_room_placement.sql、2026-11-29 本番適用済み)
 -- ============================================================
 
 -- (1) accounts.livekit_server_pin列を追加する(null可・既定null)。
@@ -4571,6 +4571,14 @@ revoke all on function public.touch_livekit_room_claim(uuid, text) from public;
 revoke all on function public.touch_livekit_room_claim(uuid, text) from anon;
 revoke all on function public.touch_livekit_room_claim(uuid, text) from authenticated;
 grant execute on function public.touch_livekit_room_claim(uuid, text) to service_role;
+
+
+-- ============================================================
+-- 30. profiles.role の CHECK から 'guest' を消す(2026-11-29、supabase/migrations/2026-11-29_drop_guest_role.sql と同じ、本番適用済み)
+-- ============================================================
+
+alter table public.profiles drop constraint if exists profiles_role_check;
+alter table public.profiles add constraint profiles_role_check check (role in ('admin'));
 
 
 -- ============================================================

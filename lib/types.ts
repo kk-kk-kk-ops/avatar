@@ -392,7 +392,8 @@ export type Account = {
   inviteToken: string;
 };
 
-export type ProfileRole = "admin" | "guest";
+// 2026-11-29:データベースの CHECK から 'guest' を消したのに合わせた。
+export type ProfileRole = "admin";
 
 export type PlanId = "free" | "light" | "standard" | "pro";
 
