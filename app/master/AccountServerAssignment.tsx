@@ -33,9 +33,6 @@ export default function AccountServerAssignment({
         WebARENA Indigo側の通信遮断が起きるリスクがあります)。「自動(指定なし)」の
         ままなら、入室の時にその都度、空いているサーバーへ自動で振り分けられます。
       </p>
-      <p className="mb-3 text-xs text-amber-600">
-        ※ 今はまだ入室の時の台の選び方に使われません(段階②で使われるようになります)。
-      </p>
       {accounts.length === 0 ? (
         <p className="rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-500">
           アカウントがありません

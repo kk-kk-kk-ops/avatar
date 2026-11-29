@@ -126,6 +126,16 @@ const roomName = `avatar-room-${roomId}`;
 
 (0)・(a)・(b)のいずれかで台が決まった場合は、4-2節の`touch_livekit_room_claim`関数を呼び、`livekit_room_claims`の`server_id`/`last_used_at`を**トークンを発行するたびに毎回**更新する(2人目以降の入室も含む)。これにより、実際に使われ続けているルームの記録は常に新しくなり、(b)ケースBの「12時間以内」の判定が常に最新の実績を反映する。(c)で台を決めた場合は、`claim_livekit_room_server`自体が書き込みを兼ねるため、重ねて`touch_livekit_room_claim`は呼ばない。
 
+### 3-5. 実装で決めたこと(2026-11-29、段階②実装時)
+
+- (0)で読む`accounts.livekit_server_pin`が`LIVEKIT_SERVERS`に無いidだった場合、黙って先頭の台にはせず、`console.warn`で警告を出し「指定なし」として(a)に進む。(b)で読む`livekit_room_claims.server_id`が`LIVEKIT_SERVERS`に無いidだった場合も同様に警告を出して記録は無かったことにする。(c)の`claim_livekit_room_server`が返した`server_id`が`LIVEKIT_SERVERS`に無い場合も同様(警告を出し、選んだ台をそのまま使う)。
+- LiveKit本体への問い合わせは全台`Promise.allSettled`で並行に行い、`RoomServiceClient`のコンストラクタに`{ requestTimeout: 3 }`(秒)を渡してタイムアウトさせる。失敗・タイムアウトした台は「応答しなかった台」として比較・集計から外す(Promise.raceによる手動ラップは不要)。
+- (c)の予約計算では、各台の`listRooms()`結果のルーム名から、`avatar-room-`で始まり、残りがUUIDの形(正規表現で確認)のものだけを対象ルームとして数える。
+- データベースの読み書き(`livekit_room_claims`の読み取り、`touch_livekit_room_claim`・`claim_livekit_room_server`の呼び出し)が失敗しても入室そのものは止めない。`touch`/`claim`の失敗は`console.error`を出すだけで、既に決めた台をそのまま使う。全台が応答しない、または台を決められない場合は`DEFAULT_LIVEKIT_SERVER_ID`にフォールバックする。
+- **(2026-11-29、小さな直し1)** `resolveAccountPin`・`readClaim`・`touchClaim`・`claimServerForRoom`・`lookupMaxPeopleByRoomIds`のSupabase呼び出しはそれぞれ個別のtry/catchで囲み、予期しないthrow(ネットワーク断等)が起きても、一番外側のcatchまで飛んで無関係に見つかった台まで巻き込んで"fallback"になることを避ける(一番外側のtry/catchと最後のfallbackは、本当に予期しないものだけの受け皿として残す)。
+- **(2026-11-29、小さな直し2)** (c)の`resolveByReservation`は、(a)で既に応答しなかった台の一覧を引数で受け取り、その台には`listRooms()`を呼び直さない(同じ台をもう一度3秒待つことを避け、応答しなかった台に新しいルームを置かないため)。
+- **(2026-11-29、小さな直し3)** `roomId`がUUIDの形でない場合、`resolveRoomLivekitServer`の最初でデータベース・LiveKitのいずれにも問い合わせず、`console.warn`を出して直ちに"fallback"を返す(`app/api/livekit-token/route.ts`側でUUIDの形を確かめていないため)。
+
 ### 3-4. 問い合わせの回数・時間を減らす工夫と、入室が遅くなるかの見積もり
 
 - **2人目以降の入室は(a)の「このルームだけ」を聞く軽い問い合わせだけで完了し、全ルームの一覧を取る(c)の重い問い合わせは発生しない**。(c)が発生するのは、そのルームを最初に開く時(かつ(b)の記録も使えない時)だけに限られる。
@@ -340,8 +350,8 @@ alter table public.accounts
 
 | 段階 | 内容 | 直すファイル(おおよその行数) | 本番への影響 | 元に戻す方法 |
 |---|---|---|---|---|
-| ① データベース | `accounts.livekit_server_pin`列、`livekit_server_pin`の保護(`prevent_privileged_column_self_write`に追加)、4節の`livekit_room_claims`テーブル・`claim_livekit_room_server`/`touch_livekit_room_claim`関数を**追加のみ**。マスター画面を`livekit_server_pin`の読み書きに切り替え(2026-11-28実施、本番未適用) | `supabase/consolidated_setup.sql`(+140行程度)、`supabase/migrations/2026-11-28_livekit_room_placement.sql`(新規)、`app/master/actions.ts`(updateAccountLivekitServerの書き込み先・service_role化)、`app/master/page.tsx`・`app/master/AccountServerAssignment.tsx`・`lib/types.ts`(`livekit_server_pin`の読み書き・表示) | 無し(`livekit_room_claims`・2関数は誰も呼ばない新規追加。マスター画面の変更は手動固定の操作性のみで、振り分け自体にはまだ使われない) | `supabase/migrations/2026-11-28_livekit_room_placement_rollback.sql`(`drop table`/`drop function`/保護の関数を戻す/列を消す)、画面側は差し替え前のコードに戻す |
-| ② 入室時の台の選び方 | `app/api/livekit-token/route.ts`の該当箇所(3節、+60〜80行)を差し替え。`lib/livekitServers.ts`に全台をまとめて`listRooms`する小さいヘルパー関数を追加(新規、+30行程度) | `app/api/livekit-token/route.ts`、新規`lib/resolveRoomLivekitServer.ts`(+30〜40行) | **大(入室の経路そのものに触れる)**。1台構成のままでも、常に同じ答え(1台)になるだけなので動作は変わらないはずだが、入室が遅くなる・失敗するリグレッションの可能性があるため、1台構成のまま本番適用し、挙動が変わらないことを数日確認してから次へ進む | 差し替え前のコード(`accounts.livekit_server_id`を読むだけの版)に戻す |
+| ① データベース | `accounts.livekit_server_pin`列、`livekit_server_pin`の保護(`prevent_privileged_column_self_write`に追加)、4節の`livekit_room_claims`テーブル・`claim_livekit_room_server`/`touch_livekit_room_claim`関数を**追加のみ**。マスター画面を`livekit_server_pin`の読み書きに切り替え(2026-11-28作成、2026-11-29本番適用済み、コミット 85aaf4b1545efea57dc8797cabf0ec6a58a4c998) | `supabase/consolidated_setup.sql`(+140行程度)、`supabase/migrations/2026-11-28_livekit_room_placement.sql`(新規)、`app/master/actions.ts`(updateAccountLivekitServerの書き込み先・service_role化)、`app/master/page.tsx`・`app/master/AccountServerAssignment.tsx`・`lib/types.ts`(`livekit_server_pin`の読み書き・表示) | 無し(`livekit_room_claims`・2関数は誰も呼ばない新規追加。マスター画面の変更は手動固定の操作性のみで、振り分け自体にはまだ使われない) | `supabase/migrations/2026-11-28_livekit_room_placement_rollback.sql`(`drop table`/`drop function`/保護の関数を戻す/列を消す)、画面側は差し替え前のコードに戻す |
+| ② 入室時の台の選び方 | `app/api/livekit-token/route.ts`の該当箇所(3節、accounts.livekit_server_idを読むだけの部分、+30行程度)を`resolveRoomLivekitServer`呼び出しに差し替え。新規`lib/resolveRoomLivekitServer.ts`(561行、全体を新規作成)に(0)→(a)→(b)→(c)の判定本体を実装。`lib/livekitServers.ts`自体は変更していない。**2026-11-29作成、本番未適用** | `app/api/livekit-token/route.ts`、新規`lib/resolveRoomLivekitServer.ts`(561行) | **大(入室の経路そのものに触れる)**。1台構成のままでも、常に同じ答え(1台)になるだけなので動作は変わらないはずだが、入室が遅くなる・失敗するリグレッションの可能性があるため、1台構成のまま本番適用し、挙動が変わらないことを数日確認してから次へ進む | 差し替え前のコード(`accounts.livekit_server_id`を読むだけの版)に戻す |
 | ③ 強制退去・在室者確認の直し | `app/admin/actions.ts`の3か所(5-1節、+10〜20行) | 小 | 無し(②の後なら自然につながる) | 戻す |
 | ④ マスター画面の警告 | 新規API(+40行)・`ServerResourceTable.tsx`または新規コンポーネント(+40〜60行)・`lib/livekitCapacityConfig.ts`(新規、+10行) | 小(表示のみの追加) | 無し | 戻す |
 | ⑤ 2台目のサーバーを用意する | コード変更なし(VPS作業・`lib/livekitServers.ts`に1行追加) | - | **ここで初めて実際に分散が始まる**。②〜④が先に本番で安定していることが前提 | `LIVEKIT_SERVERS`から行を削除 |

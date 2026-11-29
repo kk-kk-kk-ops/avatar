@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { AccessToken, RoomServiceClient } from "livekit-server-sdk";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/serviceRole";
-import { resolveLivekitServerCredentials } from "@/lib/livekitServers";
+import { resolveRoomLivekitServer } from "@/lib/resolveRoomLivekitServer";
 
 // components/AvatarSpace.tsxから本番導線として呼ばれている。
 // API_SECRETはこのRoute Handler内でしか使わず、クライアントにはJWTのみ返す。
@@ -88,24 +88,31 @@ export async function POST(request: Request) {
     );
   }
 
-  // このルームが属するアカウントに固定で割り当てられたLiveKitサーバーを使う
-  // (単一送信元からの同時接続50人規模でWebARENA Indigo側の遮断が発生する
-  // ことが判明したため、契約時点でサーバーを固定する方式にした。
-  // lib/livekitServers.ts参照)。accountIdは上の通常ルート/メンバーの
-  // 一覧表のいずれでも、既にサーバー側で検証済みの値(本人のルームの
-  // 所有アカウント、またはメンバーとして載っているアカウント)のため、
-  // ここはRLSクライアントではなくservice_roleで読む(2026-11-15、段階4。
-  // accounts: select ownを将来owner_user_idのみに絞った場合でも、ここで
-  // 0行になって通話できなくなることを避けるため)。
-  const { data: account } = await createServiceRoleClient()
-    .from("accounts")
-    .select("livekit_server_id")
-    .eq("id", accountId)
-    .maybeSingle();
-
-  const { url, apiKey, apiSecret } = resolveLivekitServerCredentials(
-    account?.livekit_server_id ?? null,
-  );
+  // このルームが実際に使うべき物理LiveKitサーバーを選ぶ(②-b段階②、
+  // docs/livekit-room-placement-plan.md 3節の(0)→(a)→(b)→(c))。accountIdは
+  // 上の通常ルート/メンバーの一覧表のいずれでも、既にサーバー側で検証済みの
+  // 値(本人のルームの所有アカウント、またはメンバーとして載っている
+  // アカウント)のため、ここはRLSクライアントではなくservice_roleで読む
+  // (2026-11-15、段階4からの継続)。1回の入室でservice_roleクライアントは
+  // 1つだけ作り、resolveRoomLivekitServer内の複数回の読み書きで使い回す。
+  const serviceRoleClient = createServiceRoleClient();
+  const {
+    url,
+    apiKey,
+    apiSecret,
+    serverId,
+    decidedVia,
+    elapsedMs,
+    unreachableServerIds,
+  } = await resolveRoomLivekitServer(serviceRoleClient, accountId, roomId);
+  // eslint-disable-next-line no-console
+  console.info("[livekit-placement] resolved", {
+    roomId,
+    serverId,
+    decidedVia,
+    elapsedMs,
+    unreachableServerIds,
+  });
   if (!apiKey || !apiSecret || !url) {
     return NextResponse.json(
       { error: "LiveKitの設定が不足しています" },
