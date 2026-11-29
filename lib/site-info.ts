@@ -35,7 +35,9 @@ export const SITE = {
   contactUrl: '/contact',
   court: '当方の住所地を管轄する地方裁判所',
   enactedAt: '2026年10月21日',
-  updatedAt: '2026年10月21日',
+  // 2026-11-29:無料期間を「ルームを作成した日から TRIAL_DAYS 日間」に
+  // 変えた(2026-11-27、コミット 6297f5f)ため、最終改定日を直した。
+  updatedAt: '2026年11月27日',
 } as const;
 
 /**

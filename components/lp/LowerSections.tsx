@@ -3,7 +3,7 @@ import { CONTAINER, LP_LINKS, RedButton, SectionLabel, SectionTitle } from './lp
 /**
  * LP 後半のセクション(デザインカンプ準拠)
  * - SoftBackdrop:「主な機能」からフッターまでの、ふんわりしたピンクの背景
- * - TrialCta:「まずは30日間〜」「さあ、もうひとつのオフィスへ。」(見出しだけ違う同じ形)
+ * - TrialCta:「まずは{TRIAL_DAYS}日間〜」「さあ、もうひとつのオフィスへ。」(見出しだけ違う同じ形)
  * - HowToStart:「簡単3ステップで、すぐに始められます。」
  * - SecurityIntro:「安心してご利用いただくために」
  */

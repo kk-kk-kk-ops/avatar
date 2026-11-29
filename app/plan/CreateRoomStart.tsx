@@ -3,6 +3,7 @@
 import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { useLocale } from "@/lib/i18n/LocaleContext";
+import { TRIAL_DAYS } from "@/lib/types";
 import { startFreeTrial } from "./actions";
 import LogoutButton from "@/components/auth/LogoutButton";
 
@@ -41,7 +42,10 @@ export default function CreateRoomStart() {
         {t("plan.createRoomTitle")}
       </h1>
       <p className="mb-6 text-xs leading-6 text-slate-500">
-        {t("plan.createRoomDescription")}
+        {t("plan.createRoomDescription", {
+          days: String(TRIAL_DAYS),
+          nextDay: String(TRIAL_DAYS + 1),
+        })}
       </p>
 
       {error && (
