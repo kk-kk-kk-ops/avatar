@@ -194,126 +194,131 @@ export default function MasterOnlineStats({ rooms }: { rooms: Room[] }) {
     }
   }
 
+  // ②-b段階④の下準備(2026-11-29)。表の一番下の「サーバー全体合計」行の
+  // LiveKit接続数。応答した台だけを合計し、1台も応答していなければ
+  // 「…」にする(各行のliveKitConnectionsと同じ考え方)。
+  let totalLiveKitConnections: number | null = null;
+  if (placement) {
+    const reachableServers = placement.servers.filter((s) => s.reachable);
+    if (reachableServers.length > 0) {
+      totalLiveKitConnections = reachableServers.reduce(
+        (sum, s) =>
+          sum + s.rooms.reduce((roomSum, r) => roomSum + r.numParticipants, 0),
+        0,
+      );
+    }
+  }
+
   return (
     <div className="rounded-xl border border-slate-200 p-6">
-      <p className="mb-2 text-xs font-semibold text-slate-500">サーバー全体合計</p>
-      <div className="grid grid-cols-5 gap-3 text-center">
-        <div>
-          <p className="text-lg font-bold text-slate-800">{stats.total}人</p>
-          <p className="text-[11px] text-slate-500">オンライン人数</p>
-        </div>
-        <div>
-          <p className="text-lg font-bold text-slate-800">{stats.mic}人</p>
-          <p className="text-[11px] text-slate-500">音声通話中</p>
-        </div>
-        <div>
-          <p className="text-lg font-bold text-slate-800">{stats.video}人</p>
-          <p className="text-[11px] text-slate-500">ビデオ通話中</p>
-        </div>
-        <div>
-          <p className="text-lg font-bold text-slate-800">{stats.screen}人</p>
-          <p className="text-[11px] text-slate-500">画面共有中</p>
-        </div>
-        <div>
-          <p className="text-lg font-bold text-slate-800">{stats.watching}人</p>
-          <p className="text-[11px] text-slate-500">画面共有視聴中</p>
-        </div>
+      <p className="mb-2 text-xs font-semibold text-slate-500">
+        サーバーごとの人数
+      </p>
+      <div className="overflow-x-auto">
+        <table className="w-full min-w-[560px] text-center text-sm">
+          <thead>
+            <tr className="text-[11px] text-slate-500">
+              <th className="pb-2 text-left font-semibold">サーバー名</th>
+              <th className="pb-2 font-semibold">オンライン人数</th>
+              <th className="pb-2 font-semibold">音声通話中</th>
+              <th className="pb-2 font-semibold">ビデオ通話中</th>
+              <th className="pb-2 font-semibold">画面共有中</th>
+              <th className="pb-2 font-semibold">画面共有視聴中</th>
+              <th className="pb-2 font-semibold">LiveKit接続数</th>
+            </tr>
+          </thead>
+          <tbody>
+            {LIVEKIT_SERVERS.map((server) => {
+              const result = placement?.servers.find(
+                (s) => s.id === server.id,
+              );
+              const bucket = bucketsByServer.get(server.id) ?? emptyBucket();
+              const liveKitConnections = result?.reachable
+                ? result.rooms.reduce((sum, r) => sum + r.numParticipants, 0)
+                : null;
+              return (
+                <tr key={server.id} className="border-t border-slate-100">
+                  <td className="py-2 text-left font-medium text-slate-700">
+                    {server.label}
+                    {result && !result.reachable && (
+                      <span className="ml-1 text-[10px] font-normal text-red-500">
+                        応答なし
+                      </span>
+                    )}
+                  </td>
+                  <td className="py-2 font-bold text-slate-800">
+                    {bucket.total}人
+                  </td>
+                  <td className="py-2 font-bold text-slate-800">
+                    {bucket.mic}人
+                  </td>
+                  <td className="py-2 font-bold text-slate-800">
+                    {bucket.video}人
+                  </td>
+                  <td className="py-2 font-bold text-slate-800">
+                    {bucket.screen}人
+                  </td>
+                  <td className="py-2 font-bold text-slate-800">
+                    {bucket.watching}人
+                  </td>
+                  <td className="py-2 font-bold text-slate-800">
+                    {liveKitConnections == null ? "…" : liveKitConnections}
+                  </td>
+                </tr>
+              );
+            })}
+            {unassignedBucket.total > 0 && (
+              <tr className="border-t border-slate-100">
+                <td className="py-2 text-left font-medium text-slate-700">
+                  通話サーバー未接続
+                </td>
+                <td className="py-2 font-bold text-slate-800">
+                  {unassignedBucket.total}人
+                </td>
+                <td className="py-2 font-bold text-slate-800">
+                  {unassignedBucket.mic}人
+                </td>
+                <td className="py-2 font-bold text-slate-800">
+                  {unassignedBucket.video}人
+                </td>
+                <td className="py-2 font-bold text-slate-800">
+                  {unassignedBucket.screen}人
+                </td>
+                <td className="py-2 font-bold text-slate-800">
+                  {unassignedBucket.watching}人
+                </td>
+                <td className="py-2 text-slate-400">—</td>
+              </tr>
+            )}
+          </tbody>
+          <tfoot>
+            <tr className="border-t-2 border-slate-300 bg-slate-100 font-bold">
+              <td className="py-2 text-left text-slate-700">
+                サーバー全体合計
+              </td>
+              <td className="py-2 text-slate-800">{stats.total}人</td>
+              <td className="py-2 text-slate-800">{stats.mic}人</td>
+              <td className="py-2 text-slate-800">{stats.video}人</td>
+              <td className="py-2 text-slate-800">{stats.screen}人</td>
+              <td className="py-2 text-slate-800">{stats.watching}人</td>
+              <td className="py-2 text-slate-800">
+                {totalLiveKitConnections == null
+                  ? "…"
+                  : totalLiveKitConnections}
+              </td>
+            </tr>
+          </tfoot>
+        </table>
       </div>
-      <p className="mt-3 border-t border-slate-100 pt-3 text-[11px] text-slate-500">
+      <p className="mt-3 pt-3 text-[11px] text-slate-500">
         デプロイIDが現行と違う: {versionCounts.deployMismatch}人 / 世代が古い:{" "}
         {versionCounts.oldGeneration}人 / 版不明: {versionCounts.versionUnknown}人
       </p>
-
-      {/* ②-b段階④の下準備(2026-11-29)。サーバーごとの内訳。 */}
-      <div className="mt-4 border-t border-slate-100 pt-3">
-        <p className="mb-2 text-xs font-semibold text-slate-500">
-          サーバーごとの人数
+      {placementError && (
+        <p className="mt-1 text-[10px] text-orange-500">
+          サーバーの情報を読めませんでした
         </p>
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[560px] text-center text-sm">
-            <thead>
-              <tr className="text-[11px] text-slate-500">
-                <th className="pb-2 text-left font-semibold">サーバー名</th>
-                <th className="pb-2 font-semibold">オンライン人数</th>
-                <th className="pb-2 font-semibold">音声通話中</th>
-                <th className="pb-2 font-semibold">ビデオ通話中</th>
-                <th className="pb-2 font-semibold">画面共有中</th>
-                <th className="pb-2 font-semibold">画面共有視聴中</th>
-                <th className="pb-2 font-semibold">LiveKit接続数</th>
-              </tr>
-            </thead>
-            <tbody>
-              {LIVEKIT_SERVERS.map((server) => {
-                const result = placement?.servers.find(
-                  (s) => s.id === server.id,
-                );
-                const bucket = bucketsByServer.get(server.id) ?? emptyBucket();
-                const liveKitConnections = result?.reachable
-                  ? result.rooms.reduce((sum, r) => sum + r.numParticipants, 0)
-                  : null;
-                return (
-                  <tr key={server.id} className="border-t border-slate-100">
-                    <td className="py-2 text-left font-medium text-slate-700">
-                      {server.label}
-                      {result && !result.reachable && (
-                        <span className="ml-1 text-[10px] font-normal text-red-500">
-                          応答なし
-                        </span>
-                      )}
-                    </td>
-                    <td className="py-2 font-bold text-slate-800">
-                      {bucket.total}人
-                    </td>
-                    <td className="py-2 font-bold text-slate-800">
-                      {bucket.mic}人
-                    </td>
-                    <td className="py-2 font-bold text-slate-800">
-                      {bucket.video}人
-                    </td>
-                    <td className="py-2 font-bold text-slate-800">
-                      {bucket.screen}人
-                    </td>
-                    <td className="py-2 font-bold text-slate-800">
-                      {bucket.watching}人
-                    </td>
-                    <td className="py-2 font-bold text-slate-800">
-                      {liveKitConnections == null ? "…" : liveKitConnections}
-                    </td>
-                  </tr>
-                );
-              })}
-              {unassignedBucket.total > 0 && (
-                <tr className="border-t border-slate-100">
-                  <td className="py-2 text-left font-medium text-slate-700">
-                    通話サーバー未接続
-                  </td>
-                  <td className="py-2 font-bold text-slate-800">
-                    {unassignedBucket.total}人
-                  </td>
-                  <td className="py-2 font-bold text-slate-800">
-                    {unassignedBucket.mic}人
-                  </td>
-                  <td className="py-2 font-bold text-slate-800">
-                    {unassignedBucket.video}人
-                  </td>
-                  <td className="py-2 font-bold text-slate-800">
-                    {unassignedBucket.screen}人
-                  </td>
-                  <td className="py-2 font-bold text-slate-800">
-                    {unassignedBucket.watching}人
-                  </td>
-                  <td className="py-2 text-slate-400">—</td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-        {placementError && (
-          <p className="mt-1 text-[10px] text-orange-500">
-            サーバーの情報を読めませんでした
-          </p>
-        )}
-      </div>
+      )}
     </div>
   );
 }
