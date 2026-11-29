@@ -304,7 +304,7 @@ export default function MasterDashboard({
       <main className="min-w-0 flex-1 overflow-y-auto bg-slate-50 p-6 pt-20 md:pt-6">
         {tab === "dashboard" && (
           <div className="space-y-4">
-            <div className="grid grid-cols-2 gap-4">
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
               <div className="rounded-xl border border-slate-200 bg-white p-6">
                 <p className="text-xs font-semibold text-slate-500">
                   登録者数(管理者+ゲスト)
@@ -321,24 +321,23 @@ export default function MasterDashboard({
                   ¥{subscriptionTotalYen.toLocaleString()}
                 </p>
               </div>
-            </div>
-
-            <div className="rounded-xl border border-slate-200 bg-white p-6">
-              <p className="mb-2 text-xs font-semibold text-slate-500">
-                プランごとの登録者数(管理者のみ)
-              </p>
-              <ul className="space-y-1 text-sm text-slate-700">
-                {(Object.keys(PLANS) as PlanId[]).map((plan) => (
-                    <li key={plan} className="flex justify-between">
-                      <span>{PLANS[plan].label}</span>
-                      <span>{planCounts[plan] ?? 0}件</span>
-                    </li>
-                  ))}
-                <li className="flex justify-between">
-                  <span>トライアル</span>
-                  <span>{trialCount}件</span>
-                </li>
-              </ul>
+              <div className="rounded-xl border border-slate-200 bg-white p-6">
+                <p className="mb-2 text-xs font-semibold text-slate-500">
+                  プランごとの登録者数(管理者のみ)
+                </p>
+                <ul className="space-y-1 text-sm text-slate-700">
+                  {(Object.keys(PLANS) as PlanId[]).map((plan) => (
+                      <li key={plan} className="flex justify-between">
+                        <span>{PLANS[plan].label}</span>
+                        <span>{planCounts[plan] ?? 0}件</span>
+                      </li>
+                    ))}
+                  <li className="flex justify-between">
+                    <span>トライアル</span>
+                    <span>{trialCount}件</span>
+                  </li>
+                </ul>
+              </div>
             </div>
 
             <MasterOnlineStats rooms={rooms} />

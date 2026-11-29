@@ -196,6 +196,7 @@ export default function MasterOnlineStats({ rooms }: { rooms: Room[] }) {
 
   return (
     <div className="rounded-xl border border-slate-200 p-6">
+      <p className="mb-2 text-xs font-semibold text-slate-500">サーバー全体合計</p>
       <div className="grid grid-cols-5 gap-3 text-center">
         <div>
           <p className="text-lg font-bold text-slate-800">{stats.total}人</p>
