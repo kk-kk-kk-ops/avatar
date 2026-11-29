@@ -10,6 +10,7 @@ import {
   CAR_HITBOX_HEIGHT,
   PRESENCE_STATUS_COLORS,
   USER_ICON_DISPLAY_SIZE,
+  DISPLAY_NAME_MAX_LENGTH,
   getAvatarDisplayMode,
   getAvatarSpritePath,
   getAvatarThumbnail,
@@ -152,7 +153,7 @@ const Avatar = forwardRef<AvatarHandle, Props>(function Avatar(
                 <MicIcon enabled size={10} />
               </span>
             )}
-            {player.name}
+            {(player.name ?? "").slice(0, DISPLAY_NAME_MAX_LENGTH)}
           </span>
         </div>
       </div>

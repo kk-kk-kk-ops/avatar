@@ -63,6 +63,7 @@ import {
   MOBILE_AUTO_LOGOUT_SECONDS,
   MOVE_SPEED,
   MESSAGE_MAX_LENGTH,
+  DISPLAY_NAME_MAX_LENGTH,
   findMeetingZoneId,
   isPointInZoneWithMargin,
   rectIntersectsObstacle,
@@ -5538,7 +5539,7 @@ export default function AvatarSpace({
 
     setIsJoining(false);
     const name =
-      nameInput.trim() ||
+      nameInput.trim().slice(0, DISPLAY_NAME_MAX_LENGTH) ||
       t("room.guestDefaultName", { id: selfId.current.slice(0, 4) });
     // マップ中央が障害物と重なっていたら、その障害物の上端のすぐ上へ押し出す
     const spawn = resolveSpawnPosition(
@@ -11023,7 +11024,7 @@ export default function AvatarSpace({
   // 即反映する(1文字入力するたびに反映・配信すると負荷が大きいため)。
   const commitDisplayName = useCallback(() => {
     const name =
-      settingsNameInput.trim() ||
+      settingsNameInput.trim().slice(0, DISPLAY_NAME_MAX_LENGTH) ||
       t("room.guestDefaultName", { id: selfId.current.slice(0, 4) });
     if (settingsNameInput !== name) setSettingsNameInput(name);
     if (!selfState.current || selfState.current.name === name) return;
@@ -14248,6 +14249,7 @@ export default function AvatarSpace({
                     }}
                     onBlur={commitDisplayName}
                     placeholder={t("lobby.namePlaceholder")}
+                    maxLength={DISPLAY_NAME_MAX_LENGTH}
                     className="w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white outline-none focus:border-slate-400"
                   />
                 </div>

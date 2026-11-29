@@ -567,6 +567,10 @@ export const AVATAR_HITBOX_HEIGHT = 15; // 当たり判定の高さ(px)
 export const CAR_HITBOX_HEIGHT = 10; // 車表示中(shift+x)の当たり判定の高さ(px)。幅はAVATAR_HITBOX_WIDTHのまま変えない。
 export const MOVE_SPEED = 220; // px / sec
 export const MESSAGE_MAX_LENGTH = 20; // 吹き出しの最大文字数
+// 2026-11-29:表示名の上限。数え方は MESSAGE_MAX_LENGTH と同じ .slice()(UTF-16)。
+// データベースの char_length(文字数)より厳しめになるので、データベースに
+// 上限を足しても必ず通る
+export const DISPLAY_NAME_MAX_LENGTH = 20;
 export const PROXIMITY_RADIUS = 98; // 近くにいる人だけ会話できる距離(近接ボイスチャット用。E-5で+20px拡大、2026-08-24でさらに+10px拡大)
 
 export type Rect = { x: number; y: number; width: number; height: number };

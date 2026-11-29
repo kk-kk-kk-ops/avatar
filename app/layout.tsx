@@ -30,14 +30,17 @@ export const metadata: Metadata = {
   // アイコン(ファビコン等)はapp/favicon.ico・app/icon.png・app/apple-icon.png
   // からNext.jsが自動で<link rel="icon">等を出すため、ここでは指定しない
   // (2026-11-28、SEO設定。手動指定と二重になるのを避ける)。
+  // 2026-11-29:LINE などの横長の枠で両側が灰色になるのを防ぐため、白い
+  // 背景・1200×630の画像(scripts/make-og-image.mjsで作成)にした。
   openGraph: {
     siteName: "Globy",
     locale: "ja_JP",
     type: "website",
-    images: ["/icon.png"],
+    images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Globy" }],
   },
   twitter: {
     card: "summary_large_image",
+    images: ["/og-image.png"],
   },
 };
 

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceRoleClient } from "@/lib/supabase/serviceRole";
 import { MASTER_EMAILS } from "@/lib/masterEmails";
+import { DISPLAY_NAME_MAX_LENGTH } from "@/lib/types";
 
 // Googleログイン(PKCEのコード交換が必要)、およびメール/パスワード
 // 新規登録の6桁OTPコード確認(components/auth/LoginCard.tsxのverifyOtpが
@@ -70,11 +71,12 @@ export async function GET(request: NextRequest) {
     .eq("user_id", user.id)
     .maybeSingle();
   const savedDisplayName = existingProfile?.display_name?.trim();
-  const displayName =
+  const displayName = (
     savedDisplayName ||
     (metadata.full_name as string | undefined) ||
     (metadata.name as string | undefined) ||
-    "ユーザー";
+    "ユーザー"
+  ).slice(0, DISPLAY_NAME_MAX_LENGTH);
   const avatarUrl =
     (metadata.avatar_url as string | undefined) ?? (metadata.picture as string | undefined) ?? null;
   const email = user.email ?? (metadata.email as string | undefined) ?? null;

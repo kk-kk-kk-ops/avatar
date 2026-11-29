@@ -431,6 +431,8 @@ export async function generateMetadata({
 
   const title = "Globy";
   const description = `${inviterName}さんから招待されました`;
+  // 2026-11-29:LINE などの横長の枠で両側が灰色になるのを防ぐため、白い
+  // 背景・1200×630の画像(scripts/make-og-image.mjsで作成)にした。
   return {
     title: { absolute: title },
     description,
@@ -438,14 +440,14 @@ export async function generateMetadata({
       title,
       description,
       siteName: "Globy",
-      images: ["/logo-icon.png"],
+      images: [{ url: "/og-image.png", width: 1200, height: 630, alt: "Globy" }],
       type: "website",
     },
     twitter: {
-      card: "summary",
+      card: "summary_large_image",
       title,
       description,
-      images: ["/logo-icon.png"],
+      images: ["/og-image.png"],
     },
   };
 }

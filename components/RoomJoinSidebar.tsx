@@ -2,7 +2,11 @@
 
 import AvatarPicker from "./AvatarPicker";
 import type { AvatarMode, Room } from "@/lib/types";
-import { formatMaintenanceDateTime, type MaintenanceSettings } from "@/lib/types";
+import {
+  DISPLAY_NAME_MAX_LENGTH,
+  formatMaintenanceDateTime,
+  type MaintenanceSettings,
+} from "@/lib/types";
 
 // 入室の仕組みの作り替え 段階E-5-1b(2026-11-25)。入室前の画面(左の
 // 380px固定サイドバー、会議室内の左サイドバー・設定タブと同じ暗い配色)。
@@ -333,6 +337,7 @@ export default function RoomJoinSidebar({
         onChange={(e) => onNameInputChange(e.target.value)}
         onKeyDown={(e) => e.key === "Enter" && onJoin()}
         placeholder={t("lobby.namePlaceholder")}
+        maxLength={DISPLAY_NAME_MAX_LENGTH}
         className="mb-4 w-full rounded-lg border border-slate-600 bg-slate-800 px-3 py-2 text-sm text-white outline-none focus:border-slate-400"
       />
       <button
