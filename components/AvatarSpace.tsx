@@ -10097,6 +10097,14 @@ export default function AvatarSpace({
   // 近接判定のまま)。カメラ用のeligiblePeerIdsとは別に音声専用の
   // リストを持つのはこのため。
   const audioEligiblePeerIds = useMemo(() => {
+    // 2026-11-29:運営者の依頼で、会議室・ミーティングエリアの中にいる人には
+    // 全体アナウンスを届けない(会議の邪魔になるため)。アナウンスする人が
+    // 会議室の中にいる時、同じ会議室の人には eligiblePeerIds で今までどおり
+    // 聞こえ、外の人にはアナウンスとして届く。
+    const self = players[selfId.current];
+    if (self && isIsolatedMeetingZone(self.meetingZoneId)) {
+      return eligiblePeerIds;
+    }
     const announcementZoneIds = new Set(
       meetingZones
         .filter((z) => z.kind === "announcement")
@@ -10113,7 +10121,7 @@ export default function AvatarSpace({
       .map((p) => p.id);
     if (announcers.length === 0) return eligiblePeerIds;
     return Array.from(new Set([...eligiblePeerIds, ...announcers])).sort();
-  }, [eligiblePeerIds, meetingZones, players]);
+  }, [eligiblePeerIds, meetingZones, players, isIsolatedMeetingZone]);
   const audioEligibleKey = audioEligiblePeerIds.join(",");
   const audioEligiblePeerIdsRef = useRef<string[]>([]);
   useEffect(() => {
