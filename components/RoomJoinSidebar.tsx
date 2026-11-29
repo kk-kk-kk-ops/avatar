@@ -184,7 +184,7 @@ export default function RoomJoinSidebar({
           <p className="mb-2 text-xs font-semibold text-slate-400">
             {t("lobby.logoSectionTitle")}
           </p>
-          <div className="mb-2 flex h-20 w-full items-center justify-center overflow-hidden rounded-lg border border-slate-600 bg-slate-800">
+          <div className="mb-2 flex h-20 w-full items-center justify-center overflow-hidden rounded-lg border border-slate-600 bg-white">
             {roomLogoPreviewUrl ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img

@@ -303,7 +303,7 @@ export default function MasterDashboard({
 
       <main className="min-w-0 flex-1 overflow-y-auto bg-slate-50 p-6 pt-20 md:pt-6">
         {tab === "dashboard" && (
-          <div className="mx-auto max-w-3xl space-y-4">
+          <div className="space-y-4">
             <div className="grid grid-cols-2 gap-4">
               <div className="rounded-xl border border-slate-200 bg-white p-6">
                 <p className="text-xs font-semibold text-slate-500">
