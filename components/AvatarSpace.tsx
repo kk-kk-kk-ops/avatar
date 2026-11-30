@@ -12678,7 +12678,7 @@ export default function AvatarSpace({
                   return (
                     <div
                       key={zone.id}
-                      className={`absolute rounded-xl border-2 ${
+                      className={`absolute border-2 ${
                         locker
                           ? "border-red-300 bg-pink-200/30"
                           : "border-green-300 bg-lime-200/20"
@@ -12696,7 +12696,7 @@ export default function AvatarSpace({
               ) : (
                 <div
                   key={zone.id}
-                  className={`absolute flex items-start rounded-xl border-2 p-2 ${
+                  className={`absolute flex items-start border-2 p-2 ${
                     zone.kind === "announcement"
                       ? "border-amber-400 bg-amber-500/20"
                       : zone.kind === "work"

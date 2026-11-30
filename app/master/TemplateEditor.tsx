@@ -2729,7 +2729,7 @@ export default function TemplateEditor({
                 <div
                   key={zone.id}
                   onPointerDown={(e) => handlePointerDown(e, "zone", zone.id, "move")}
-                  className={`absolute cursor-move rounded-xl p-2 ${zoneBorderClass} ${zoneBgClass}`}
+                  className={`absolute cursor-move p-2 ${zoneBorderClass} ${zoneBgClass}`}
                   style={{
                     left: zone.x * scale,
                     top: zone.y * scale,
