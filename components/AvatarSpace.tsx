@@ -12701,7 +12701,7 @@ export default function AvatarSpace({
                       ? "border-amber-400 bg-amber-500/20"
                       : zone.kind === "work"
                         ? "border-sky-400 bg-sky-500/10"
-                        : "border-slate-500 bg-slate-600/30"
+                        : "border-slate-500 bg-slate-600/5"
                   }`}
                   style={{
                     left: zone.x,
