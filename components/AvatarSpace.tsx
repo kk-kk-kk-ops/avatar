@@ -12711,13 +12711,13 @@ export default function AvatarSpace({
                   }}
                 >
                   <span
-                    className={`text-[11px] ${
+                    className={`rounded px-1.5 py-0.5 text-[11px] ${
                       zone.kind === "announcement"
                         ? "text-amber-200"
                         : zone.kind === "work"
                           ? "text-sky-200"
                           : "text-slate-300"
-                    }`}
+                    } bg-slate-900/80`}
                   >
                     {zone.kind === "announcement" ? "📢 " : ""}
                     {zone.kind === "work" ? "🔇 " : ""}
