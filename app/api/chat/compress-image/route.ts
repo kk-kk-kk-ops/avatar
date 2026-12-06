@@ -209,18 +209,29 @@ export async function POST(request: Request) {
       .webp({ quality })
       .toBuffer();
 
-  let outputBuffer = await compress(80);
-  if (outputBuffer.byteLength > TARGET_BYTES) {
-    outputBuffer = await compress(60);
-  }
+  const produceOutputBuffer = async () => {
+    let buf = await compress(80);
+    if (buf.byteLength > TARGET_BYTES) {
+      buf = await compress(60);
+    }
+    return buf;
+  };
 
   // 吹き出し表示専用の小さいサムネイル(幅320px・quality70)。元画像
   // (inputBuffer)から作る(outputBufferを再縮小するより画質が良いため)。
-  const thumbnailBuffer = await sharp(inputBuffer)
-    .rotate()
-    .resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true })
-    .webp({ quality: 70 })
-    .toBuffer();
+  const produceThumbnailBuffer = () =>
+    sharp(inputBuffer)
+      .rotate()
+      .resize({ width: 320, height: 320, fit: "inside", withoutEnlargement: true })
+      .webp({ quality: 70 })
+      .toBuffer();
+
+  // 本体(圧縮・再試行込み)とサムネイルは互いに依存しないため、同時に
+  // 処理して待ち時間を縮める(2026-12-06、速さ改善)。
+  const [outputBuffer, thumbnailBuffer] = await Promise.all([
+    produceOutputBuffer(),
+    produceThumbnailBuffer(),
+  ]);
 
   // upload()がエラーを返さないにもかかわらず、実際には署名付きURL経由で
   // 404になり読み出せない(=実体が保存されていない)事象が確認されたため、
@@ -255,15 +266,35 @@ export async function POST(request: Request) {
 
   const fileId = crypto.randomUUID();
   const finalPath = `${roomId}/${user.id}/${fileId}.webp`;
-  if (!(await uploadAndVerify(finalPath, outputBuffer))) {
-    return NextResponse.json({ error: "画像の保存に失敗しました" }, { status: 500 });
-  }
-
   // サムネイルの保存に失敗しても、画像送信自体は失敗にしない。
   // thumbnail_pathをnullのままにすれば、表示側は既存画像(サムネイル無し)
   // と同じ経路で元画像(imagePath)にフォールバックする。
   let thumbnailPath: string | null = `${roomId}/${user.id}/${fileId}_thumb.webp`;
-  if (!(await uploadAndVerify(thumbnailPath, thumbnailBuffer))) {
+
+  // 本体・サムネイルの保存(アップロード→読み出し確認→失敗時のみ再試行)も
+  // 互いに依存しないため同時に行う(2026-12-06、速さ改善)。
+  const [finalOk, thumbnailOk] = await Promise.all([
+    uploadAndVerify(finalPath, outputBuffer),
+    uploadAndVerify(thumbnailPath, thumbnailBuffer),
+  ]);
+  if (!finalOk) {
+    // 本体とサムネイルを同時に保存するようにしたため、本体だけ失敗した時に
+    // サムネイルが残らないよう消す(2026-12-06)。
+    if (thumbnailOk) {
+      const { error: removeThumbnailError } = await serviceClient.storage
+        .from("chat-images")
+        .remove([thumbnailPath]);
+      if (removeThumbnailError) {
+        console.error(
+          "本体の保存失敗時にサムネイルの削除に失敗しました",
+          thumbnailPath,
+          removeThumbnailError,
+        );
+      }
+    }
+    return NextResponse.json({ error: "画像の保存に失敗しました" }, { status: 500 });
+  }
+  if (!thumbnailOk) {
     thumbnailPath = null;
   }
 

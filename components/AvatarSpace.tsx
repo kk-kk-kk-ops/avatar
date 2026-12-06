@@ -314,6 +314,23 @@ function warpChannelClasses(channel: "A" | "B" | "C" | "D"): string {
   }
 }
 
+// 画像添付メッセージ送信中の進み具合(アップロード+圧縮)を、DM・
+// グループ共通の1本のパーセンテージにまとめる(2026-12-03、運営者の
+// 依頼で「圧縮中」「アップロード中」の文言を消し、◯%とバーだけにする
+// ため)。1枚の中ではアップロードを0〜80%・圧縮(サーバー側、進捗が
+// 取得できないため疑似的に進める)を80〜100%に割り当て、複数枚の時は
+// それをtotal枚ぶんの1本のバーに均等割りする。
+function computeImageSendOverallPercent(
+  index: number,
+  total: number,
+  phase: "uploading" | "compressing",
+  percent: number,
+): number {
+  const withinItem = phase === "uploading" ? percent * 0.8 : 80 + percent * 0.2;
+  const overall = ((index + withinItem / 100) / total) * 100;
+  return Math.min(100, Math.max(0, Math.floor(overall)));
+}
+
 // チャットの固定絵文字リアクション(5種類)。DB側のcheck制約
 // (chat_message_reactions_emoji_check)と同じ値を維持すること。
 const REACTION_EMOJIS = ["👍", "❤️", "😂", "😮", "👏"] as const;
@@ -1771,6 +1788,13 @@ export default function AvatarSpace({
     percent: number;
     phase: "uploading" | "compressing";
   } | null>(null);
+  // "compressing"フェーズ中、実際の進捗が取得できないため見た目だけ
+  // 少しずつ進める疑似プログレスのタイマー。サーバーからの応答(成功・
+  // 失敗問わず)が来たら必ず止める。画面を閉じた(unmount)時にも
+  // 止められるようrefで持つ。
+  const dmCompressTimerRef = useRef<ReturnType<typeof setInterval> | null>(
+    null,
+  );
   const dmImageInputRef = useRef<HTMLInputElement | null>(null);
   // メッセージごとの署名付き画像URL(取得済み分のキャッシュ)。有効期限
   // (5分)が近いことは気にせず、スレッドを開き直した際に再取得する簡易実装。
@@ -1817,6 +1841,19 @@ export default function AvatarSpace({
     percent: number;
     phase: "uploading" | "compressing";
   } | null>(null);
+  // dmCompressTimerRefと同じ役割(グループチャット用)。
+  const groupCompressTimerRef = useRef<ReturnType<typeof setInterval> | null>(
+    null,
+  );
+  // 画面を閉じた(unmount)時に、疑似プログレスのタイマーが回ったままに
+  // ならないようにする。
+  useEffect(() => {
+    return () => {
+      if (dmCompressTimerRef.current) clearInterval(dmCompressTimerRef.current);
+      if (groupCompressTimerRef.current)
+        clearInterval(groupCompressTimerRef.current);
+    };
+  }, []);
   const groupImageInputRef = useRef<HTMLInputElement | null>(null);
   const [groupDragActive, setGroupDragActive] = useState(false);
   // 画像の拡大プレビュー(送受信済み画像/送信前プレビューの両方で使う)。
@@ -4154,17 +4191,38 @@ export default function AvatarSpace({
           setGroupUploadProgress({
             index: i,
             total: pending.length,
-            percent: 100,
+            percent: 0,
             phase: "compressing",
           });
-          const res = await fetch("/api/chat/compress-image", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              rawPath,
-              roomId,
-            }),
-          });
+          // 圧縮(サーバーへの問い合わせ)中は実際の進捗が取得できないため、
+          // 95%には届かない程度に少しずつ進める疑似プログレス。応答が
+          // 来たら(成功・失敗問わず)finallyで必ず止める。
+          if (groupCompressTimerRef.current) {
+            clearInterval(groupCompressTimerRef.current);
+          }
+          groupCompressTimerRef.current = setInterval(() => {
+            setGroupUploadProgress((prev) =>
+              prev && prev.phase === "compressing"
+                ? { ...prev, percent: prev.percent + (95 - prev.percent) * 0.08 }
+                : prev,
+            );
+          }, 200);
+          let res: Response;
+          try {
+            res = await fetch("/api/chat/compress-image", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                rawPath,
+                roomId,
+              }),
+            });
+          } finally {
+            if (groupCompressTimerRef.current) {
+              clearInterval(groupCompressTimerRef.current);
+              groupCompressTimerRef.current = null;
+            }
+          }
           const json = await res.json();
           if (!res.ok) {
             setGroupError(json.error ?? t("chat.imageUploadFailed"));
@@ -4265,17 +4323,38 @@ export default function AvatarSpace({
           setDmUploadProgress({
             index: i,
             total: pending.length,
-            percent: 100,
+            percent: 0,
             phase: "compressing",
           });
-          const res = await fetch("/api/chat/compress-image", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              rawPath,
-              roomId,
-            }),
-          });
+          // 圧縮(サーバーへの問い合わせ)中は実際の進捗が取得できないため、
+          // 95%には届かない程度に少しずつ進める疑似プログレス。応答が
+          // 来たら(成功・失敗問わず)finallyで必ず止める。
+          if (dmCompressTimerRef.current) {
+            clearInterval(dmCompressTimerRef.current);
+          }
+          dmCompressTimerRef.current = setInterval(() => {
+            setDmUploadProgress((prev) =>
+              prev && prev.phase === "compressing"
+                ? { ...prev, percent: prev.percent + (95 - prev.percent) * 0.08 }
+                : prev,
+            );
+          }, 200);
+          let res: Response;
+          try {
+            res = await fetch("/api/chat/compress-image", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({
+                rawPath,
+                roomId,
+              }),
+            });
+          } finally {
+            if (dmCompressTimerRef.current) {
+              clearInterval(dmCompressTimerRef.current);
+              dmCompressTimerRef.current = null;
+            }
+          }
           const json = await res.json();
           if (!res.ok) {
             setDmError(json.error ?? t("chat.imageUploadFailed"));
@@ -13466,30 +13545,25 @@ export default function AvatarSpace({
                     <div className="border-t border-slate-700 bg-slate-800/60 px-3 py-2">
                       <div className="mb-1 flex items-center justify-between text-[10px] text-slate-300">
                         <span>
-                          {dmUploadProgress.phase === "uploading"
-                            ? t("chat.uploadingProgress", {
-                                index: String(dmUploadProgress.index + 1),
-                                total: String(dmUploadProgress.total),
-                                percent: String(dmUploadProgress.percent),
-                              })
-                            : t("chat.compressingProgress", {
-                                index: String(dmUploadProgress.index + 1),
-                                total: String(dmUploadProgress.total),
-                              })}
+                          {computeImageSendOverallPercent(
+                            dmUploadProgress.index,
+                            dmUploadProgress.total,
+                            dmUploadProgress.phase,
+                            dmUploadProgress.percent,
+                          )}
+                          %
                         </span>
                       </div>
                       <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
                         <div
-                          className={`h-full rounded-full bg-emerald-500 ${
-                            dmUploadProgress.phase === "uploading"
-                              ? "transition-all"
-                              : "animate-pulse"
-                          }`}
+                          className="h-full rounded-full bg-emerald-500"
                           style={{
-                            width:
-                              dmUploadProgress.phase === "uploading"
-                                ? `${dmUploadProgress.percent}%`
-                                : "100%",
+                            width: `${computeImageSendOverallPercent(
+                              dmUploadProgress.index,
+                              dmUploadProgress.total,
+                              dmUploadProgress.phase,
+                              dmUploadProgress.percent,
+                            )}%`,
                           }}
                         />
                       </div>
@@ -13913,30 +13987,25 @@ export default function AvatarSpace({
                         <div className="border-t border-slate-700 bg-slate-800/60 px-3 py-2">
                           <div className="mb-1 flex items-center justify-between text-[10px] text-slate-300">
                             <span>
-                              {groupUploadProgress.phase === "uploading"
-                                ? t("chat.uploadingProgress", {
-                                    index: String(groupUploadProgress.index + 1),
-                                    total: String(groupUploadProgress.total),
-                                    percent: String(groupUploadProgress.percent),
-                                  })
-                                : t("chat.compressingProgress", {
-                                    index: String(groupUploadProgress.index + 1),
-                                    total: String(groupUploadProgress.total),
-                                  })}
+                              {computeImageSendOverallPercent(
+                                groupUploadProgress.index,
+                                groupUploadProgress.total,
+                                groupUploadProgress.phase,
+                                groupUploadProgress.percent,
+                              )}
+                              %
                             </span>
                           </div>
                           <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-700">
                             <div
-                              className={`h-full rounded-full bg-emerald-500 ${
-                                groupUploadProgress.phase === "uploading"
-                                  ? "transition-all"
-                                  : "animate-pulse"
-                              }`}
+                              className="h-full rounded-full bg-emerald-500"
                               style={{
-                                width:
-                                  groupUploadProgress.phase === "uploading"
-                                    ? `${groupUploadProgress.percent}%`
-                                    : "100%",
+                                width: `${computeImageSendOverallPercent(
+                                  groupUploadProgress.index,
+                                  groupUploadProgress.total,
+                                  groupUploadProgress.phase,
+                                  groupUploadProgress.percent,
+                                )}%`,
                               }}
                             />
                           </div>
