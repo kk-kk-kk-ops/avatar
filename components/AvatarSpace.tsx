@@ -12757,10 +12757,11 @@ export default function AvatarSpace({
                   return (
                     <div
                       key={zone.id}
-                      className={`pointer-events-none absolute z-30 border-2 ${
-                        locker
-                          ? "border-red-300 bg-pink-200/15"
-                          : "border-green-300 bg-lime-200/10"
+                      // 2026-12-09: 背景色はいったん完全に透明にした(枠の色だけで
+                      // 施錠中=赤・未施錠=緑を表す)。戻すときの元の値は
+                      // 施錠中 bg-pink-200/15、未施錠 bg-lime-200/10
+                      className={`pointer-events-none absolute z-30 border-2 bg-transparent ${
+                        locker ? "border-red-300" : "border-green-300"
                       }`}
                       style={{
                         left: zone.x,
