@@ -12760,7 +12760,7 @@ export default function AvatarSpace({
                       className={`absolute border-2 ${
                         locker
                           ? "border-red-300 bg-pink-200/30"
-                          : "border-green-300 bg-lime-200/20"
+                          : "border-green-300 bg-lime-200/10"
                       }`}
                       style={{
                         left: zone.x,
