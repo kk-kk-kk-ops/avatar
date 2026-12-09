@@ -12757,9 +12757,9 @@ export default function AvatarSpace({
                   return (
                     <div
                       key={zone.id}
-                      className={`absolute border-2 ${
+                      className={`pointer-events-none absolute z-30 border-2 ${
                         locker
-                          ? "border-red-300 bg-pink-200/30"
+                          ? "border-red-300 bg-pink-200/15"
                           : "border-green-300 bg-lime-200/10"
                       }`}
                       style={{
@@ -12775,7 +12775,7 @@ export default function AvatarSpace({
               ) : (
                 <div
                   key={zone.id}
-                  className={`absolute flex items-start border-2 p-2 ${
+                  className={`pointer-events-none absolute z-30 flex items-start border-2 p-2 ${
                     zone.kind === "announcement"
                       ? "border-amber-400 bg-amber-500/20"
                       : zone.kind === "work"
@@ -12824,9 +12824,9 @@ export default function AvatarSpace({
             {/* 装飾オブジェクト(2026-09追加)。壁と違い実際に画像として表示
                 され、当たり判定は持たない(obstaclesRefには含めないため
                 アバターは自由に通り抜けられる)。重なり順は背景 < アバター
-                (z-10、Avatar.tsx) < オブジェクト(z-20、常に最前面)に
-                明示的なz-indexで固定する(マスターの配置操作はテンプレート
-                編集画面側のみで、この空間内では表示のみ)。 */}
+                (z-10、Avatar.tsx) < オブジェクト(z-20) < 会議室/ミーティング
+                エリアの枠(z-30、上記)に明示的なz-indexで固定する(マスターの
+                配置操作はテンプレート編集画面側のみで、この空間内では表示のみ)。 */}
             {placedObjects.map((o) => (
               // eslint-disable-next-line @next/next/no-img-element
               <img
