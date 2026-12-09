@@ -42,6 +42,11 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     images: ["/og-image.png"],
   },
+  // 2026-12-09:Google Search Console の所有権の確認用(https://globy.grovina-studio.com/ を
+  // URL プレフィックスで登録)。確認が済んだ後も、消すと確認が外れるので消さない
+  verification: {
+    google: "rqnZrbCw8_VO1XErrWSoUoCDfAenNgo9MTVqxa_nOU0",
+  },
 };
 
 export const viewport: Viewport = {
