@@ -12776,11 +12776,13 @@ export default function AvatarSpace({
               ) : (
                 <div
                   key={zone.id}
-                  className={`pointer-events-none absolute z-30 flex items-start border-2 p-2 ${
+                  // 2026-12-09: 作業エリアの背景色もいったん完全に透明にした
+                  // (枠の色〈sky〉だけで表す)。戻すときの元の値は bg-sky-500/10
+                  className={`pointer-events-none absolute z-30 border-2 ${
                     zone.kind === "announcement"
                       ? "border-amber-400 bg-amber-500/20"
                       : zone.kind === "work"
-                        ? "border-sky-400 bg-sky-500/10"
+                        ? "border-sky-400 bg-transparent"
                         : "border-slate-500 bg-slate-600/5"
                   }`}
                   style={{
@@ -12790,8 +12792,10 @@ export default function AvatarSpace({
                     height: zone.height,
                   }}
                 >
+                  {/* 2026-12-09: ラベルはエリアの外、枠の左上の上側に出す
+                      (枠の左端にそろえる。border-2 の分だけ左と下にずらす) */}
                   <span
-                    className={`rounded px-1.5 py-0.5 text-[11px] ${
+                    className={`absolute -left-[2px] bottom-full mb-[4px] whitespace-nowrap rounded px-1.5 py-0.5 text-[11px] ${
                       zone.kind === "announcement"
                         ? "text-amber-200"
                         : zone.kind === "work"
