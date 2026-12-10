@@ -8543,6 +8543,15 @@ export default function AvatarSpace({
     setZoomScale(next);
   }, []);
 
+  // 「元の画面」ボタンから呼ぶ。基本の倍率(スマホは0.7・それ以外は1)に
+  // 戻す。
+  const resetZoom = useCallback(() => {
+    const viewport = viewportRef.current;
+    const baseScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
+    zoomScaleRef.current = baseScale;
+    setZoomScale(baseScale);
+  }, []);
+
   // Ctrl+ホイールでの拡大・縮小(containerRef上でのみ受け、preventDefault
   // する)。958行目あたりのwindow全体のCtrl+ホイール無効化(ブラウザ自体の
   // 拡大縮小防止)はそのまま残り、ここでの処理と両立する。Ctrlなしの
@@ -11915,7 +11924,8 @@ export default function AvatarSpace({
   // 同じgetCameraRangeForSelf/getZoomScaleBounds/computeCameraPosition()を
   // 使い、初回描画(assetsReady前など)・リサイズ直後の見た目を合わせる
   // (以降は毎フレームrAFループ側が上書きする)。minZoomScale/maxZoomScaleは
-  // 下の「−」「＋」ボタンのdisabled判定にも使う。
+  // 下の「−」「＋」ボタンのdisabled判定にも使う。baseScaleは「元の画面」
+  // ボタンの表示判定(今の倍率と基本の倍率が違う時だけ出す)にも使う。
   const baseScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
   const cameraRange = getCameraRangeForSelf(
     selfPlayer ? cameraBoundary : null,
@@ -13063,6 +13073,15 @@ export default function AvatarSpace({
               >
                 ＋
               </button>
+              {Math.abs(mapScale - baseScale) > 0.001 && (
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  className="flex h-8 items-center justify-center rounded-full bg-black/60 px-3 text-xs font-semibold text-white hover:bg-black/80"
+                >
+                  {t("room.resetZoom")}
+                </button>
+              )}
             </div>
           )}
         </div>
