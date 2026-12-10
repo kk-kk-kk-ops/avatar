@@ -13055,6 +13055,18 @@ export default function AvatarSpace({
               (minZoomScale/maxZoomScale)に達した側はdisabledにする。 */}
           {!meetingViewOpen && !expandedMedia && !showParticipants && (
             <div className="absolute z-40 right-3 top-3 flex items-center gap-1.5 sm:bottom-4 sm:right-4 sm:top-auto">
+              {/* 「元の画面」は左に置く。並びは右端にそろえているので、
+                  出たり消えたりしても「−」「＋」の位置が動かず、続けて
+                  押した時に押し間違えないため。 */}
+              {Math.abs(mapScale - baseScale) > 0.001 && (
+                <button
+                  type="button"
+                  onClick={resetZoom}
+                  className="flex h-8 items-center justify-center rounded-full bg-black/60 px-3 text-xs font-semibold text-white hover:bg-black/80"
+                >
+                  {t("room.resetZoom")}
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => zoomBy(1 / 1.25)}
@@ -13073,15 +13085,6 @@ export default function AvatarSpace({
               >
                 ＋
               </button>
-              {Math.abs(mapScale - baseScale) > 0.001 && (
-                <button
-                  type="button"
-                  onClick={resetZoom}
-                  className="flex h-8 items-center justify-center rounded-full bg-black/60 px-3 text-xs font-semibold text-white hover:bg-black/80"
-                >
-                  {t("room.resetZoom")}
-                </button>
-              )}
             </div>
           )}
         </div>
