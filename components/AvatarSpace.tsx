@@ -782,6 +782,55 @@ function truncateForPreview(text: string, maxLength = 30): string {
   return text.length > maxLength ? `${text.slice(0, maxLength)}...` : text;
 }
 
+// ---- 全体表示(2026-12追加) ----
+// 「全体の範囲」:カメラ境界があればそれ、無ければ地図全体。
+function getFullMapRange(
+  boundary: Rect | null,
+  mapSize: { width: number; height: number },
+): Rect {
+  return boundary ?? { x: 0, y: 0, width: mapSize.width, height: mapSize.height };
+}
+
+// 全体表示の倍率の下限(範囲全体が画面に収まる倍率)と上限(下限か、
+// 通常時のカメラ倍率かの大きい方。範囲が狭い時に通常よりさらに拡大
+// できすぎないようにする)。
+function getFullMapScaleBounds(
+  range: Rect,
+  viewportWidth: number,
+  viewportHeight: number,
+  normalScale: number,
+): { fitScale: number; maxScale: number } {
+  const fitScale =
+    range.width > 0 && range.height > 0
+      ? Math.min(viewportWidth / range.width, viewportHeight / range.height)
+      : normalScale;
+  return { fitScale, maxScale: Math.max(fitScale, normalScale) };
+}
+
+// 全体表示の表示位置(範囲の中に収める。画面の方が広い軸は範囲を中央に
+// 置く=位置はマイナスになってよい)。rAFループ(DOM直接操作)とJSX側の
+// 初期値計算の両方から呼ぶ、refやstateに依存しない純粋な関数。
+function computeFullMapCamera(
+  scale: number,
+  camX: number,
+  camY: number,
+  range: Rect,
+  viewportWidth: number,
+  viewportHeight: number,
+): { x: number; y: number } {
+  const viewW = scale > 0 ? viewportWidth / scale : range.width;
+  const viewH = scale > 0 ? viewportHeight / scale : range.height;
+  const x =
+    viewW >= range.width
+      ? range.x + range.width / 2 - viewW / 2
+      : Math.min(Math.max(camX, range.x), range.x + range.width - viewW);
+  const y =
+    viewH >= range.height
+      ? range.y + range.height / 2 - viewH / 2
+      : Math.min(Math.max(camY, range.y), range.y + range.height - viewH);
+  return { x, y };
+}
+
 // 画面共有開始時点の最初の1フレームを、選択前プレビュー用の軽量な
 // JPEG dataURLとして切り出す。取得に失敗した場合はnullを返す
 // (プレビューが出ないだけで、選択視聴自体は引き続き可能)。
@@ -2104,6 +2153,11 @@ export default function AvatarSpace({
   // 端が実質的な境界になる。衝突判定には使わない(obstaclesRefとは別物)。
   const [cameraBoundary, setCameraBoundary] = useState<Rect | null>(null);
   const cameraBoundaryRef = useRef<Rect | null>(null);
+  // 全体表示(2026-12追加)。地図全体を画面に収めて見る機能。trueの間は
+  // カメラが自分を追いかけず、fullMapCameraRef/fullMapScaleRef(下記)を使う。
+  // stateはボタンの表示切り替え用、rAFループ(effect外)からはrefを読む。
+  const [isFullMapView, setIsFullMapView] = useState(false);
+  const fullMapViewRef = useRef(false);
 
   // 音声・映像・画面共有はLiveKit移行(Phase2〜4)でLiveKit経由に切り替えた
   // ため、自前PeerConnectionメッシュ関連の状態はPhase6で全て廃止した。
@@ -2404,6 +2458,22 @@ export default function AvatarSpace({
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const proximityCircleRef = useRef<HTMLDivElement>(null);
+  // 全体表示(2026-12追加)の今の倍率・表示位置(地図座標、範囲の中に収める
+  // 前の生の値。実際に使う値はcomputeFullMapCamera()で範囲に収め直す)。
+  const fullMapScaleRef = useRef(1);
+  const fullMapCameraRef = useRef({ x: 0, y: 0 });
+  // ドラッグ操作用(全体表示の間だけ使う)。pointerIdごとの現在位置、
+  // 1本指ドラッグの開始位置(4px閾値の判定用)、2本指(ピンチ)の直前の
+  // 距離・中心点を持つ。
+  const fullMapPointersRef = useRef<Map<number, { x: number; y: number }>>(
+    new Map(),
+  );
+  const fullMapDragStartRef = useRef<{ x: number; y: number } | null>(null);
+  const fullMapDraggingRef = useRef(false);
+  const fullMapPinchRef = useRef<{
+    dist: number;
+    mid: { x: number; y: number };
+  } | null>(null);
   const rafRef = useRef<number | null>(null);
   const lastFrameTime = useRef<number>(performance.now());
 
@@ -5733,6 +5803,9 @@ export default function AvatarSpace({
   useEffect(() => {
     cameraBoundaryRef.current = cameraBoundary;
   }, [cameraBoundary]);
+  useEffect(() => {
+    fullMapViewRef.current = isFullMapView;
+  }, [isFullMapView]);
 
   // ---- マップレイアウト:選んだルームのテンプレートから読み込む ----
   // マップの編集はマスターがテンプレートに対して行う運用に一本化した
@@ -8021,51 +8094,82 @@ export default function AvatarSpace({
         // カメラ(マップ全体の表示位置)もDOM操作で直接更新する。
         // 画面中央に自分を固定し、端では止めてアイコン側が動くようにする。
         // スマホ(画面幅が狭い)場合は少し縮小(ズームアウト)して周囲が見えるようにする。
+        // 全体表示(2026-12追加)の間は自分を追いかけず、別に持つ表示位置・
+        // 倍率(fullMapCameraRef/fullMapScaleRef)をcomputeFullMapCamera()で
+        // 範囲に収め直して使う(JSX側の初期値計算も同じ関数を使う)。
         const viewport = viewportRef.current;
-        const mapScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
-        const effectiveViewportWidth = viewport.width / mapScale;
-        const effectiveViewportHeight = viewport.height / mapScale;
-        // カメラ境界(2026-10追加)。設定されていれば、カメラが追従できる
-        // 範囲をこの矩形の中だけに制限する(未設定ならmapSize=背景画像
-        // 全体がそのまま範囲になる、従来通りの挙動)。ただし、ワープ等で
-        // アバター自身がこの矩形の外へ移動した場合にまで境界を適用すると、
-        // カメラが追従できずアバターが画面外へ消えてしまう(2026-10報告)。
-        // そのため「自分が境界の中(X・Yとも範囲内)にいるかどうか」を見て、
-        // 外にいる間はX・Yどちらも一時的にmapSize基準(境界なし)へ
-        // フォールバックする(2026-10報告その2: 軸ごとに個別判定すると、
-        // 横方向だけ境界の外に出ても縦方向の境界が残ってしまっていた)。
-        // 境界内(X・Yとも)へ戻れば自動的にまた境界に縛られる。
-        const boundary = cameraBoundaryRef.current;
-        const insideBoundary =
-          !!boundary &&
-          self.x >= boundary.x &&
-          self.x <= boundary.x + boundary.width &&
-          self.y >= boundary.y &&
-          self.y <= boundary.y + boundary.height;
-        const cameraMinX = insideBoundary ? boundary!.x : 0;
-        const cameraMinY = insideBoundary ? boundary!.y : 0;
-        const maxCameraX = Math.max(
-          (insideBoundary
-            ? boundary!.x + boundary!.width
-            : mapSizeRef.current.width) - effectiveViewportWidth,
-          cameraMinX,
-        );
-        const maxCameraY = Math.max(
-          (insideBoundary
-            ? boundary!.y + boundary!.height
-            : mapSizeRef.current.height) - effectiveViewportHeight,
-          cameraMinY,
-        );
-        const cameraX = Math.min(
-          Math.max(self.x - effectiveViewportWidth / 2, cameraMinX),
-          maxCameraX,
-        );
-        const cameraY = Math.min(
-          Math.max(self.y - effectiveViewportHeight / 2, cameraMinY),
-          maxCameraY,
-        );
-        if (worldRef.current) {
-          worldRef.current.style.transform = `scale(${mapScale}) translate(${-cameraX}px, ${-cameraY}px)`;
+        if (fullMapViewRef.current) {
+          const range = getFullMapRange(cameraBoundaryRef.current, mapSizeRef.current);
+          const normalScaleForBounds =
+            viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
+          const { fitScale, maxScale } = getFullMapScaleBounds(
+            range,
+            viewport.width,
+            viewport.height,
+            normalScaleForBounds,
+          );
+          fullMapScaleRef.current = Math.min(
+            Math.max(fullMapScaleRef.current, fitScale),
+            maxScale,
+          );
+          const fullMapCamera = computeFullMapCamera(
+            fullMapScaleRef.current,
+            fullMapCameraRef.current.x,
+            fullMapCameraRef.current.y,
+            range,
+            viewport.width,
+            viewport.height,
+          );
+          fullMapCameraRef.current = fullMapCamera;
+          if (worldRef.current) {
+            worldRef.current.style.transform = `scale(${fullMapScaleRef.current}) translate(${-fullMapCamera.x}px, ${-fullMapCamera.y}px)`;
+          }
+        } else {
+          const mapScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
+          const effectiveViewportWidth = viewport.width / mapScale;
+          const effectiveViewportHeight = viewport.height / mapScale;
+          // カメラ境界(2026-10追加)。設定されていれば、カメラが追従できる
+          // 範囲をこの矩形の中だけに制限する(未設定ならmapSize=背景画像
+          // 全体がそのまま範囲になる、従来通りの挙動)。ただし、ワープ等で
+          // アバター自身がこの矩形の外へ移動した場合にまで境界を適用すると、
+          // カメラが追従できずアバターが画面外へ消えてしまう(2026-10報告)。
+          // そのため「自分が境界の中(X・Yとも範囲内)にいるかどうか」を見て、
+          // 外にいる間はX・Yどちらも一時的にmapSize基準(境界なし)へ
+          // フォールバックする(2026-10報告その2: 軸ごとに個別判定すると、
+          // 横方向だけ境界の外に出ても縦方向の境界が残ってしまっていた)。
+          // 境界内(X・Yとも)へ戻れば自動的にまた境界に縛られる。
+          const boundary = cameraBoundaryRef.current;
+          const insideBoundary =
+            !!boundary &&
+            self.x >= boundary.x &&
+            self.x <= boundary.x + boundary.width &&
+            self.y >= boundary.y &&
+            self.y <= boundary.y + boundary.height;
+          const cameraMinX = insideBoundary ? boundary!.x : 0;
+          const cameraMinY = insideBoundary ? boundary!.y : 0;
+          const maxCameraX = Math.max(
+            (insideBoundary
+              ? boundary!.x + boundary!.width
+              : mapSizeRef.current.width) - effectiveViewportWidth,
+            cameraMinX,
+          );
+          const maxCameraY = Math.max(
+            (insideBoundary
+              ? boundary!.y + boundary!.height
+              : mapSizeRef.current.height) - effectiveViewportHeight,
+            cameraMinY,
+          );
+          const cameraX = Math.min(
+            Math.max(self.x - effectiveViewportWidth / 2, cameraMinX),
+            maxCameraX,
+          );
+          const cameraY = Math.min(
+            Math.max(self.y - effectiveViewportHeight / 2, cameraMinY),
+            maxCameraY,
+          );
+          if (worldRef.current) {
+            worldRef.current.style.transform = `scale(${mapScale}) translate(${-cameraX}px, ${-cameraY}px)`;
+          }
         }
 
         // 相手の位置は補間(interpolation)しながら描画する。broadcastで届いた
@@ -8409,6 +8513,9 @@ export default function AvatarSpace({
   // キャンセル)はrAFループ側で行う。
   const handleWorldDoubleClick = useCallback(
     (e: React.MouseEvent<HTMLDivElement>) => {
+      // 全体表示(2026-12追加)の間は、地図ダブルクリックでの移動を行わない
+      // (遠く離れた場所へ一気にワープしてしまうため)。
+      if (fullMapViewRef.current) return;
       // 鍵アイコンなどのボタンをダブルクリックした場合は、その場所への
       // 移動としては扱わない。
       if ((e.target as HTMLElement).closest("button")) return;
@@ -8424,6 +8531,187 @@ export default function AvatarSpace({
     },
     [],
   );
+
+  // ---- 全体表示(2026-12追加) ----
+  // 入る時:倍率=fitScale、表示位置は範囲の左上を仮置き(computeFullMapCamera
+  // が範囲の中央寄せ・収め直しを行うため、次フレームで自動的に正しい位置になる)。
+  const handleEnterFullMapView = useCallback(() => {
+    const range = getFullMapRange(cameraBoundaryRef.current, mapSizeRef.current);
+    const viewport = viewportRef.current;
+    const normalScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
+    const { fitScale } = getFullMapScaleBounds(
+      range,
+      viewport.width,
+      viewport.height,
+      normalScale,
+    );
+    fullMapScaleRef.current = fitScale;
+    fullMapCameraRef.current = { x: range.x, y: range.y };
+    setIsFullMapView(true);
+  }, []);
+
+  const handleExitFullMapView = useCallback(() => {
+    setIsFullMapView(false);
+  }, []);
+
+  // 画面上のある点(screenX, screenY。containerRef基準)を中心に、全体表示の
+  // 倍率をfactor倍する。その点の地図上の位置が、拡大・縮小の前後で同じ
+  // 画面位置に来るよう表示位置も合わせて動かす(範囲の外に出る分はこの後
+  // rAFループ側のcomputeFullMapCameraで収め直される)。
+  const zoomFullMapAt = useCallback(
+    (factor: number, screenX: number, screenY: number) => {
+      const range = getFullMapRange(cameraBoundaryRef.current, mapSizeRef.current);
+      const viewport = viewportRef.current;
+      const normalScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
+      const { fitScale, maxScale } = getFullMapScaleBounds(
+        range,
+        viewport.width,
+        viewport.height,
+        normalScale,
+      );
+      const prevScale = fullMapScaleRef.current;
+      const nextScale = Math.min(Math.max(prevScale * factor, fitScale), maxScale);
+      // 画面上の点(screenX, screenY)の、拡大前の地図座標。
+      const mapPointX = fullMapCameraRef.current.x + screenX / prevScale;
+      const mapPointY = fullMapCameraRef.current.y + screenY / prevScale;
+      fullMapScaleRef.current = nextScale;
+      fullMapCameraRef.current = {
+        x: mapPointX - screenX / nextScale,
+        y: mapPointY - screenY / nextScale,
+      };
+    },
+    [],
+  );
+
+  // 全体表示の間だけ、containerRef上のドラッグ・なぞる操作で表示位置を
+  // 動かす(1本指)。2本指になったら、中心を軸にした拡大・縮小も行う。
+  const handleFullMapPointerDown = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!fullMapViewRef.current) return;
+      // マウスの右ボタン・真ん中のボタンでは地図をつかまない(右クリックの
+      // メニューなどと、ぶつからないようにするため)。
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      if (
+        (e.target as HTMLElement).closest("button, input, a, textarea, select")
+      ) {
+        return;
+      }
+      fullMapPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (fullMapPointersRef.current.size === 1) {
+        fullMapDragStartRef.current = { x: e.clientX, y: e.clientY };
+        fullMapDraggingRef.current = false;
+      } else if (fullMapPointersRef.current.size === 2) {
+        // 2本目が触れた時点でドラッグ(1本指分)の判定は終える。
+        fullMapDragStartRef.current = null;
+        const pts = Array.from(fullMapPointersRef.current.values());
+        fullMapPinchRef.current = {
+          dist: Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y),
+          mid: { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 },
+        };
+      }
+    },
+    [],
+  );
+
+  const handleFullMapPointerMove = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      if (!fullMapViewRef.current) return;
+      if (!fullMapPointersRef.current.has(e.pointerId)) return;
+      fullMapPointersRef.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+      if (fullMapPointersRef.current.size >= 2) {
+        // 2本指:中心を軸に、距離の変化の割合で拡大・縮小。中心の動きで
+        // 表示位置も動かす。
+        const pts = Array.from(fullMapPointersRef.current.values()).slice(0, 2);
+        const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        const mid = { x: (pts[0].x + pts[1].x) / 2, y: (pts[0].y + pts[1].y) / 2 };
+        const rect = e.currentTarget.getBoundingClientRect();
+        const prev = fullMapPinchRef.current;
+        if (prev && prev.dist > 0 && dist > 0) {
+          const scale = fullMapScaleRef.current;
+          fullMapCameraRef.current = {
+            x: fullMapCameraRef.current.x - (mid.x - prev.mid.x) / scale,
+            y: fullMapCameraRef.current.y - (mid.y - prev.mid.y) / scale,
+          };
+          zoomFullMapAt(
+            dist / prev.dist,
+            mid.x - rect.left,
+            mid.y - rect.top,
+          );
+        }
+        fullMapPinchRef.current = { dist, mid };
+        return;
+      }
+
+      // 1本指:4px以上動いてから、ドラッグとして表示位置を動かす
+      // (軽く押しただけなら、ほかの物が押せるようにするため)。
+      const start = fullMapDragStartRef.current;
+      if (!start) return;
+      if (!fullMapDraggingRef.current) {
+        const moved = Math.hypot(e.clientX - start.x, e.clientY - start.y);
+        if (moved < 4) return;
+        fullMapDraggingRef.current = true;
+        e.currentTarget.setPointerCapture(e.pointerId);
+        fullMapDragStartRef.current = { x: e.clientX, y: e.clientY };
+        return;
+      }
+      const last = fullMapDragStartRef.current;
+      if (!last) return;
+      const dx = e.clientX - last.x;
+      const dy = e.clientY - last.y;
+      const scale = fullMapScaleRef.current;
+      fullMapCameraRef.current = {
+        x: fullMapCameraRef.current.x - dx / scale,
+        y: fullMapCameraRef.current.y - dy / scale,
+      };
+      fullMapDragStartRef.current = { x: e.clientX, y: e.clientY };
+    },
+    [zoomFullMapAt],
+  );
+
+  const handleFullMapPointerEnd = useCallback(
+    (e: React.PointerEvent<HTMLDivElement>) => {
+      fullMapPointersRef.current.delete(e.pointerId);
+      if (fullMapPointersRef.current.size < 2) {
+        fullMapPinchRef.current = null;
+      }
+      if (fullMapPointersRef.current.size === 0) {
+        fullMapDragStartRef.current = null;
+        fullMapDraggingRef.current = false;
+      }
+    },
+    [],
+  );
+
+  // 全体表示の間だけ、containerRef上のホイール操作を受ける。Ctrl押下
+  // (タッチパッドの2本指つまむ動きもCtrl+ホイールとして届く)はカーソル
+  // 位置を中心にした拡大・縮小、それ以外は表示位置の移動にする。958行目
+  // あたりのwindow全体のCtrl+ホイール無効化(ブラウザ自体の拡大縮小防止)
+  // はそのまま残り、ここでの処理と両立する(どちらもpreventDefaultする)。
+  useEffect(() => {
+    if (!isFullMapView) return;
+    const el = containerRef.current;
+    if (!el) return;
+    const handleWheel = (e: WheelEvent) => {
+      e.preventDefault();
+      if (e.ctrlKey) {
+        const rect = el.getBoundingClientRect();
+        zoomFullMapAt(
+          Math.exp(-e.deltaY * 0.002),
+          e.clientX - rect.left,
+          e.clientY - rect.top,
+        );
+      } else {
+        const scale = fullMapScaleRef.current;
+        fullMapCameraRef.current = {
+          x: fullMapCameraRef.current.x + e.deltaX / scale,
+          y: fullMapCameraRef.current.y + e.deltaY / scale,
+        };
+      }
+    };
+    el.addEventListener("wheel", handleWheel, { passive: false });
+    return () => el.removeEventListener("wheel", handleWheel);
+  }, [isFullMapView, zoomFullMapAt]);
 
   // ---- 位置情報をロジック用に低頻度でReactのstateへ同期する ----
   // 見た目の描画はDOM操作で毎フレーム行っているが、近接判定(eligiblePeerIds)
@@ -11774,47 +12062,74 @@ export default function AvatarSpace({
     sherpaStatus === "ready"
       ? sherpaStatus
       : undefined;
-  const mapScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
-  const effectiveViewportWidth = viewport.width / mapScale;
-  const effectiveViewportHeight = viewport.height / mapScale;
-  // カメラ境界(2026-10追加)。移動ループ内の実装と同じ考え方(未設定なら
-  // mapSize=背景画像全体がそのまま範囲になる)。アバター自身が境界の外
-  // (X・Yのどちらか一方でも範囲外)にいる間は、一時的にmapSize基準
-  // (境界なし)へフォールバックする(2026-10報告: 軸ごとに個別判定すると、
-  // 横方向だけ境界の外に出ても縦方向の境界が残ってしまっていた)。
-  const insideBoundary =
-    !!cameraBoundary &&
-    !!selfPlayer &&
-    selfPlayer.x >= cameraBoundary.x &&
-    selfPlayer.x <= cameraBoundary.x + cameraBoundary.width &&
-    selfPlayer.y >= cameraBoundary.y &&
-    selfPlayer.y <= cameraBoundary.y + cameraBoundary.height;
-  const cameraMinX = insideBoundary ? cameraBoundary!.x : 0;
-  const cameraMinY = insideBoundary ? cameraBoundary!.y : 0;
-  const maxCameraX = Math.max(
-    (insideBoundary
-      ? cameraBoundary!.x + cameraBoundary!.width
-      : mapSize.width) - effectiveViewportWidth,
-    cameraMinX,
-  );
-  const maxCameraY = Math.max(
-    (insideBoundary
-      ? cameraBoundary!.y + cameraBoundary!.height
-      : mapSize.height) - effectiveViewportHeight,
-    cameraMinY,
-  );
-  const cameraX = selfPlayer
-    ? Math.min(
-        Math.max(selfPlayer.x - effectiveViewportWidth / 2, cameraMinX),
-        maxCameraX,
-      )
-    : 0;
-  const cameraY = selfPlayer
-    ? Math.min(
-        Math.max(selfPlayer.y - effectiveViewportHeight / 2, cameraMinY),
-        maxCameraY,
-      )
-    : 0;
+  const normalScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
+  let mapScale = normalScale;
+  let cameraX = 0;
+  let cameraY = 0;
+  if (isFullMapView) {
+    // 全体表示(2026-12追加)。rAFループ側と同じcomputeFullMapCamera()で
+    // 範囲に収め直す(初回描画・isFullMapView切り替え直後の見た目用で、
+    // 以降は毎フレームrAFループ側が上書きする)。
+    const fullMapRange = getFullMapRange(cameraBoundary, mapSize);
+    const { fitScale, maxScale } = getFullMapScaleBounds(
+      fullMapRange,
+      viewport.width,
+      viewport.height,
+      normalScale,
+    );
+    mapScale = Math.min(Math.max(fullMapScaleRef.current, fitScale), maxScale);
+    const fullMapCamera = computeFullMapCamera(
+      mapScale,
+      fullMapCameraRef.current.x,
+      fullMapCameraRef.current.y,
+      fullMapRange,
+      viewport.width,
+      viewport.height,
+    );
+    cameraX = fullMapCamera.x;
+    cameraY = fullMapCamera.y;
+  } else {
+    const effectiveViewportWidth = viewport.width / mapScale;
+    const effectiveViewportHeight = viewport.height / mapScale;
+    // カメラ境界(2026-10追加)。移動ループ内の実装と同じ考え方(未設定なら
+    // mapSize=背景画像全体がそのまま範囲になる)。アバター自身が境界の外
+    // (X・Yのどちらか一方でも範囲外)にいる間は、一時的にmapSize基準
+    // (境界なし)へフォールバックする(2026-10報告: 軸ごとに個別判定すると、
+    // 横方向だけ境界の外に出ても縦方向の境界が残ってしまっていた)。
+    const insideBoundary =
+      !!cameraBoundary &&
+      !!selfPlayer &&
+      selfPlayer.x >= cameraBoundary.x &&
+      selfPlayer.x <= cameraBoundary.x + cameraBoundary.width &&
+      selfPlayer.y >= cameraBoundary.y &&
+      selfPlayer.y <= cameraBoundary.y + cameraBoundary.height;
+    const cameraMinX = insideBoundary ? cameraBoundary!.x : 0;
+    const cameraMinY = insideBoundary ? cameraBoundary!.y : 0;
+    const maxCameraX = Math.max(
+      (insideBoundary
+        ? cameraBoundary!.x + cameraBoundary!.width
+        : mapSize.width) - effectiveViewportWidth,
+      cameraMinX,
+    );
+    const maxCameraY = Math.max(
+      (insideBoundary
+        ? cameraBoundary!.y + cameraBoundary!.height
+        : mapSize.height) - effectiveViewportHeight,
+      cameraMinY,
+    );
+    cameraX = selfPlayer
+      ? Math.min(
+          Math.max(selfPlayer.x - effectiveViewportWidth / 2, cameraMinX),
+          maxCameraX,
+        )
+      : 0;
+    cameraY = selfPlayer
+      ? Math.min(
+          Math.max(selfPlayer.y - effectiveViewportHeight / 2, cameraMinY),
+          maxCameraY,
+        )
+      : 0;
+  }
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-slate-800">
@@ -11975,6 +12290,11 @@ export default function AvatarSpace({
         <div
           ref={containerRef}
           className="relative min-w-0 flex-1 overflow-hidden bg-slate-700 sm:order-3"
+          style={{ touchAction: isFullMapView ? "none" : undefined }}
+          onPointerDown={handleFullMapPointerDown}
+          onPointerMove={handleFullMapPointerMove}
+          onPointerUp={handleFullMapPointerEnd}
+          onPointerCancel={handleFullMapPointerEnd}
         >
           {/* 実際のテンプレート(背景画像・障害物・ミーティングエリア)を
               DBから取得し終えるまで、下のworldRefが初期値(DEFAULT_OBSTACLES/
@@ -12914,6 +13234,62 @@ export default function AvatarSpace({
               />
             ))}
           </div>
+
+          {/* 全体表示(2026-12追加)。地図が別の画面(会議モード・全画面の
+              画面共有/ビデオ通話)で隠れている間や、スマホの参加者一覧
+              ドロワーを開いている間は出さない。パソコンは右下、スマホは
+              十字キー(右下固定)とぶつからないよう右上に置く。 */}
+          {!meetingViewOpen && !expandedMedia && !showParticipants && (
+            <div className="absolute z-40 right-3 top-3 sm:bottom-4 sm:right-4 sm:top-auto">
+              {isFullMapView ? (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      zoomFullMapAt(
+                        1 / 1.25,
+                        viewportRef.current.width / 2,
+                        viewportRef.current.height / 2,
+                      )
+                    }
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-sm text-white hover:bg-black/80"
+                    aria-label={t("room.fullMapZoomOutAria")}
+                  >
+                    −
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      zoomFullMapAt(
+                        1.25,
+                        viewportRef.current.width / 2,
+                        viewportRef.current.height / 2,
+                      )
+                    }
+                    className="flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-sm text-white hover:bg-black/80"
+                    aria-label={t("room.fullMapZoomInAria")}
+                  >
+                    ＋
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleExitFullMapView}
+                    className="flex h-8 items-center justify-center rounded-full bg-black/60 px-3 text-xs font-semibold text-white hover:bg-black/80"
+                  >
+                    {t("room.exitFullMapView")}
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleEnterFullMapView}
+                  className="flex h-8 items-center justify-center rounded-full bg-black/60 px-3 text-xs font-semibold text-white hover:bg-black/80"
+                >
+                  {t("room.fullMapView")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* スマホ表示時の背景オーバーレイ(タップで閉じる) */}
