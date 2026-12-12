@@ -78,6 +78,7 @@ import {
   PlacedObject,
   LogoZone,
   Rect,
+  parseCameraBoundaries,
   WARP_POINT_RADIUS,
   DEFAULT_OBSTACLES,
   DEFAULT_MEETING_ZONES,
@@ -791,24 +792,27 @@ function getCameraRange(
   return boundary ?? { x: 0, y: 0, width: mapSize.width, height: mapSize.height };
 }
 
-// カメラ境界(2026-10追加)が設定されていても、自分(selfX, selfY)がその外
-// (X・Yのどちらか一方でも範囲外)にいる間は、一時的に境界なし(地図全体)
-// へフォールバックする(2026-10報告: 軸ごとに個別判定すると、横方向だけ
-// 境界の外に出ても縦方向の境界が残ってしまっていた)。moveLoop・zoomBy・
-// JSXの初期値計算の3か所で同じ判定を使うための共通関数。
+// カメラ境界(2026-10追加、2026-12に2個まで対応)が設定されていても、
+// 自分(selfX, selfY)がどの境界の中にもいない間は、一時的に境界なし
+// (地図全体)へフォールバックする(2026-10報告: 軸ごとに個別判定すると、
+// 横方向だけ境界の外に出ても縦方向の境界が残ってしまっていた)。複数の
+// 境界が重なっている場合は、配列の先頭(画面境界1)を使う。moveLoop・
+// zoomBy・JSXの初期値計算の3か所で同じ判定を使うための共通関数。
 function getCameraRangeForSelf(
-  boundary: Rect | null,
+  boundaries: Rect[],
   mapSize: { width: number; height: number },
   selfX: number,
   selfY: number,
 ): Rect {
-  const insideBoundary =
-    !!boundary &&
-    selfX >= boundary.x &&
-    selfX <= boundary.x + boundary.width &&
-    selfY >= boundary.y &&
-    selfY <= boundary.y + boundary.height;
-  return getCameraRange(insideBoundary ? boundary : null, mapSize);
+  const containingBoundary =
+    boundaries.find(
+      (boundary) =>
+        selfX >= boundary.x &&
+        selfX <= boundary.x + boundary.width &&
+        selfY >= boundary.y &&
+        selfY <= boundary.y + boundary.height,
+    ) ?? null;
+  return getCameraRange(containingBoundary, mapSize);
 }
 
 // 倍率の下限(範囲全体が画面に収まる倍率。ただし基本の倍率より大きく
@@ -2172,8 +2176,8 @@ export default function AvatarSpace({
   // 背景画像全体(mapSize)ではなくこの矩形の中だけに追従する(そこから
   // 先はアバターだけが画面内を動く)。未設定(null)なら従来通りmapSizeの
   // 端が実質的な境界になる。衝突判定には使わない(obstaclesRefとは別物)。
-  const [cameraBoundary, setCameraBoundary] = useState<Rect | null>(null);
-  const cameraBoundaryRef = useRef<Rect | null>(null);
+  const [cameraBoundaries, setCameraBoundaries] = useState<Rect[]>([]);
+  const cameraBoundariesRef = useRef<Rect[]>([]);
   // ルームの拡大・縮小(2026-12作り直し)。基本の倍率(mapScaleと同じ、
   // 640px未満は0.7・それ以外は1)に対して、運営者が「−」「＋」・
   // Ctrl+ホイールで変えた倍率。ページを開いた時は基本の倍率になり、
@@ -5812,8 +5816,8 @@ export default function AvatarSpace({
     mapSizeRef.current = mapSize;
   }, [mapSize]);
   useEffect(() => {
-    cameraBoundaryRef.current = cameraBoundary;
-  }, [cameraBoundary]);
+    cameraBoundariesRef.current = cameraBoundaries;
+  }, [cameraBoundaries]);
   useEffect(() => {
     zoomScaleRef.current = zoomScale;
   }, [zoomScale]);
@@ -6034,21 +6038,7 @@ export default function AvatarSpace({
           setPlacedObjects(loadedPlacedObjects);
         }
 
-        const rawCameraBoundary = data.camera_boundary as Partial<Rect> | null;
-        setCameraBoundary(
-          rawCameraBoundary &&
-            typeof rawCameraBoundary.x === "number" &&
-            typeof rawCameraBoundary.y === "number" &&
-            typeof rawCameraBoundary.width === "number" &&
-            typeof rawCameraBoundary.height === "number"
-            ? {
-                x: rawCameraBoundary.x,
-                y: rawCameraBoundary.y,
-                width: rawCameraBoundary.width,
-                height: rawCameraBoundary.height,
-              }
-            : null,
-        );
+        setCameraBoundaries(parseCameraBoundaries(data.camera_boundary));
       } finally {
         if (!cancelled) setTemplateLoaded(true);
       }
@@ -8130,7 +8120,7 @@ export default function AvatarSpace({
         // 外にいる間の一時フォールバック判定は、zoomBy・JSXの初期値計算と
         // 共通のgetCameraRangeForSelf()で行う(2026-10報告)。
         const range = getCameraRangeForSelf(
-          cameraBoundaryRef.current,
+          cameraBoundariesRef.current,
           mapSizeRef.current,
           self.x,
           self.y,
@@ -8524,7 +8514,7 @@ export default function AvatarSpace({
     const baseScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
     const self = selfState.current;
     const range = getCameraRangeForSelf(
-      self ? cameraBoundaryRef.current : null,
+      self ? cameraBoundariesRef.current : [],
       mapSizeRef.current,
       self?.x ?? 0,
       self?.y ?? 0,
@@ -11928,7 +11918,7 @@ export default function AvatarSpace({
   // ボタンの表示判定(今の倍率と基本の倍率が違う時だけ出す)にも使う。
   const baseScale = viewport.width > 0 && viewport.width < 640 ? 0.7 : 1;
   const cameraRange = getCameraRangeForSelf(
-    selfPlayer ? cameraBoundary : null,
+    selfPlayer ? cameraBoundaries : [],
     mapSize,
     selfPlayer?.x ?? 0,
     selfPlayer?.y ?? 0,

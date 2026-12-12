@@ -16,6 +16,7 @@ import {
   type PlacedObject,
   type LogoZone,
   type Rect,
+  parseCameraBoundaries,
   type TemplateObjectImage,
   type AccountSummary,
   type Announcement,
@@ -275,20 +276,7 @@ export default async function MasterPage() {
         rotation: o.rotation ?? 0,
       }));
 
-    const rawCameraBoundary = t.camera_boundary as Partial<Rect> | null;
-    const cameraBoundary: Rect | null =
-      rawCameraBoundary &&
-      typeof rawCameraBoundary.x === "number" &&
-      typeof rawCameraBoundary.y === "number" &&
-      typeof rawCameraBoundary.width === "number" &&
-      typeof rawCameraBoundary.height === "number"
-        ? {
-            x: rawCameraBoundary.x,
-            y: rawCameraBoundary.y,
-            width: rawCameraBoundary.width,
-            height: rawCameraBoundary.height,
-          }
-        : null;
+    const cameraBoundaries: Rect[] = parseCameraBoundaries(t.camera_boundary);
 
     const rawLogoZones = Array.isArray(t.logo_zones) ? t.logo_zones : [];
     const logoZones: LogoZone[] = rawLogoZones.map(
@@ -317,7 +305,7 @@ export default async function MasterPage() {
           : null,
       objectLibrary,
       placedObjects,
-      cameraBoundary,
+      cameraBoundaries,
       logoZones,
       defaultLogoImageUrl: t.default_logo_image_url ?? null,
     };

@@ -345,11 +345,13 @@ export type MapTemplate = {
   // エリアの左上座標とは座標系が異なるので注意)。未設定ならマップ中心
   // にスポーンする。
   spawnPoint: { x: number; y: number } | null;
-  // カメラ境界(2026-10追加)。設定すると、カメラ(画面の表示範囲)が
-  // この矩形の外側へは追従しなくなる(そこから先はアバターだけが
-  // 画面内を動く)。未設定(null)なら従来通り背景画像の端が境界になる。
-  // 衝突判定は持たない(壁とは別物、カメラ専用)。
-  cameraBoundary: Rect | null;
+  // カメラ境界(2026-10追加、2026-12に2個まで対応)。設定すると、カメラ
+  // (画面の表示範囲)が、アバターがいる方の矩形の外側へは追従しなくなる
+  // (そこから先はアバターだけが画面内を動く)。アバターがどの矩形にも
+  // いない時・配列が空の時は従来通り背景画像の端が境界になる。重なって
+  // いる場合は配列の先頭(画面境界1)を使う。衝突判定は持たない(壁とは
+  // 別物、カメラ専用)。
+  cameraBoundaries: Rect[];
   // マップに配置できる装飾オブジェクト(2026-09追加)。登録済み画像の
   // ライブラリ(objectLibrary)と、実際にマップへ配置したインスタンス
   // (placedObjects)は別物。詳細はPlacedObject/TemplateObjectImageの
@@ -574,6 +576,38 @@ export const DISPLAY_NAME_MAX_LENGTH = 20;
 export const PROXIMITY_RADIUS = 98; // 近くにいる人だけ会話できる距離(近接ボイスチャット用。E-5で+20px拡大、2026-08-24でさらに+10px拡大)
 
 export type Rect = { x: number; y: number; width: number; height: number };
+
+// カメラ境界(2026-10追加、2026-12に2個まで対応)。1テンプレートに置ける
+// 境界の上限。
+export const MAX_CAMERA_BOUNDARIES = 2;
+
+// camera_boundary(jsonb)の読み込み用。古い形(null・1つの{x,y,width,height}
+// オブジェクト)と新しい形(Rectの配列)のどちらも受け付け、Rect[]に揃える。
+// 配列の場合は、形が正しい要素だけをMAX_CAMERA_BOUNDARIES個まで残す。
+export function parseCameraBoundaries(raw: unknown): Rect[] {
+  const isValidRect = (r: unknown): r is Rect =>
+    typeof r === "object" &&
+    r !== null &&
+    typeof (r as Partial<Rect>).x === "number" &&
+    typeof (r as Partial<Rect>).y === "number" &&
+    typeof (r as Partial<Rect>).width === "number" &&
+    typeof (r as Partial<Rect>).height === "number";
+
+  if (raw == null) return [];
+  const toRect = (r: Rect): Rect => ({
+    x: r.x,
+    y: r.y,
+    width: r.width,
+    height: r.height,
+  });
+  if (Array.isArray(raw)) {
+    return raw
+      .filter(isValidRect)
+      .slice(0, MAX_CAMERA_BOUNDARIES)
+      .map(toRect);
+  }
+  return isValidRect(raw) ? [toRect(raw)] : [];
+}
 
 // マップ上の障害物(机・観葉植物・棚など)。歩いて通り抜けられないようにする。
 // rotation: 中心を軸にした回転角度(度数法、時計回り)。未設定/0は回転なし

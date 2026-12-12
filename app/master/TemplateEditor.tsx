@@ -27,6 +27,7 @@ import {
   MIN_OBSTACLE_HEIGHT,
   MIN_PLACED_OBJECT_SIZE,
   MAX_LOGO_ZONES,
+  MAX_CAMERA_BOUNDARIES,
   AVATAR_HITBOX_WIDTH,
   AVATAR_HITBOX_HEIGHT,
   WARP_CHANNELS,
@@ -95,7 +96,7 @@ type LayoutSnapshot = {
   spawnPoint: { x: number; y: number } | null;
   warpPoints: WarpPoint[];
   placedObjects: PlacedObject[];
-  cameraBoundary: Rect | null;
+  cameraBoundaries: Rect[];
   logoZones: LogoZone[];
 };
 
@@ -140,14 +141,24 @@ type DragState =
       originRotationDeg: number;
     };
 
-// カメラ境界(1個だけ・回転なし)専用のドラッグ状態。壁・エリア等と同じ
+// カメラ境界(最大MAX_CAMERA_BOUNDARIES個・回転なし)専用のドラッグ状態。壁・エリア等と同じ
 // 汎用のDragState/applyDragには乗せず、warpDragState/spawnDragStateと
 // 同じく独立した小さな状態として持つ(既存の壁・エリア・オブジェクトの
-// ドラッグ処理に手を入れず、安全に追加するため)。
+// ドラッグ処理に手を入れず、安全に追加するため)。indexは
+// cameraBoundaries配列の何番目をドラッグ中かを表す(warpDragStateのidと
+// 同じ役割。画面境界はidを持たないため、配列の添字で区別する)。
 type CameraBoundaryDragState =
-  | { mode: "move"; startX: number; startY: number; originX: number; originY: number }
+  | {
+      mode: "move";
+      index: number;
+      startX: number;
+      startY: number;
+      originX: number;
+      originY: number;
+    }
   | {
       mode: "resize";
+      index: number;
       corner: "br" | "tl" | "tr" | "bl";
       startX: number;
       startY: number;
@@ -235,11 +246,11 @@ export default function TemplateEditor({
   const [warpPoints, setWarpPoints] = useState<WarpPoint[]>(
     template.warpPoints,
   );
-  // カメラ境界(2026-10追加)。設定すると、ルーム内のカメラ(画面の表示
-  // 範囲)がこの矩形の外側へは追従しなくなる。1つのテンプレートにつき
-  // 最大1個(spawnPointと同じ「単一の設定値」の扱い)。
-  const [cameraBoundary, setCameraBoundary] = useState<Rect | null>(
-    template.cameraBoundary,
+  // カメラ境界(2026-10追加、2026-12に2個まで対応)。設定すると、ルーム内の
+  // カメラ(画面の表示範囲)が、アバターがいる方の矩形の外側へは追従しなく
+  // なる。1つのテンプレートにつき最大MAX_CAMERA_BOUNDARIES個。
+  const [cameraBoundaries, setCameraBoundaries] = useState<Rect[]>(
+    template.cameraBoundaries,
   );
   const [backgroundImageUrl, setBackgroundImageUrl] = useState(
     template.backgroundImageUrl,
@@ -353,7 +364,7 @@ export default function TemplateEditor({
     spawnPoint,
     warpPoints,
     placedObjects,
-    cameraBoundary,
+    cameraBoundaries,
   ]);
 
   // アップロード画像の実ピクセルサイズを取得し、マップサイズ欄へ反映する。
@@ -497,7 +508,7 @@ export default function TemplateEditor({
     spawnPoint,
     warpPoints,
     placedObjects,
-    cameraBoundary,
+    cameraBoundaries,
     logoZones,
   });
 
@@ -523,7 +534,7 @@ export default function TemplateEditor({
     setSpawnPoint(snap.spawnPoint);
     setWarpPoints(snap.warpPoints);
     setPlacedObjects(snap.placedObjects);
-    setCameraBoundary(snap.cameraBoundary);
+    setCameraBoundaries(snap.cameraBoundaries);
     setLogoZones(snap.logoZones);
   };
 
@@ -800,17 +811,20 @@ export default function TemplateEditor({
       const dx = (e.clientX - boundaryDrag.startX) / scale;
       const dy = (e.clientY - boundaryDrag.startY) / scale;
       if (boundaryDrag.mode === "move") {
-        setCameraBoundary((prev) => {
-          if (!prev) return prev;
+        setCameraBoundaries((prev) => {
+          const target = prev[boundaryDrag.index];
+          if (!target) return prev;
           const pos = clampPosition(
             boundaryDrag.originX + dx,
             boundaryDrag.originY + dy,
-            prev.width,
-            prev.height,
+            target.width,
+            target.height,
             mapWidth,
             mapHeight,
           );
-          return { ...prev, ...pos };
+          return prev.map((b, i) =>
+            i === boundaryDrag.index ? { ...b, ...pos } : b,
+          );
         });
         return;
       }
@@ -849,7 +863,11 @@ export default function TemplateEditor({
           Math.max(mapHeight - boundaryDrag.originY, MIN_ITEM_SIZE),
         );
       }
-      setCameraBoundary((prev) => (prev ? { ...prev, x, y, width, height } : prev));
+      setCameraBoundaries((prev) =>
+        prev.map((b, i) =>
+          i === boundaryDrag.index ? { ...b, x, y, width, height } : b,
+        ),
+      );
       return;
     }
     const drag = dragState.current;
@@ -914,34 +932,38 @@ export default function TemplateEditor({
     };
   };
 
-  // カメラ境界の移動・リサイズ開始。1個だけなので、壁等のような
-  // itemType/idでの照合は不要(cameraBoundary自体がそのままドラッグ対象)。
+  // カメラ境界の移動・リサイズ開始。indexでどの境界か区別する(warpの
+  // idと同じ役割。画面境界自体はidを持たないため、配列の添字で区別する)。
   const handleCameraBoundaryPointerDown = (
     e: React.PointerEvent,
+    index: number,
     mode: "move" | "resize",
     corner: "br" | "tl" | "tr" | "bl" = "br",
   ) => {
     e.stopPropagation();
-    if (!cameraBoundary) return;
+    const boundary = cameraBoundaries[index];
+    if (!boundary) return;
     pushUndo();
     cameraBoundaryDragState.current =
       mode === "move"
         ? {
             mode,
+            index,
             startX: e.clientX,
             startY: e.clientY,
-            originX: cameraBoundary.x,
-            originY: cameraBoundary.y,
+            originX: boundary.x,
+            originY: boundary.y,
           }
         : {
             mode,
+            index,
             corner,
             startX: e.clientX,
             startY: e.clientY,
-            originX: cameraBoundary.x,
-            originY: cameraBoundary.y,
-            originWidth: cameraBoundary.width,
-            originHeight: cameraBoundary.height,
+            originX: boundary.x,
+            originY: boundary.y,
+            originWidth: boundary.width,
+            originHeight: boundary.height,
           };
   };
 
@@ -1222,9 +1244,9 @@ export default function TemplateEditor({
     ]);
   };
 
-  // カメラ境界(2026-10追加、1個だけ)。デフォルトは画面サイズに近い
-  // 1200×800(マップがそれより小さい場合はマップに合わせる)で、
-  // 今見えている範囲の中心に配置する。
+  // カメラ境界(2026-10追加、2026-12にMAX_CAMERA_BOUNDARIES個まで対応)。
+  // デフォルトは画面サイズに近い1200×800(マップがそれより小さい場合は
+  // マップに合わせる)で、今見えている範囲の中心に配置する。
   const addCameraBoundary = () => {
     pushUndo();
     const center = getVisibleCenterMapPoint();
@@ -1238,12 +1260,12 @@ export default function TemplateEditor({
       mapWidth,
       mapHeight,
     );
-    setCameraBoundary({ ...pos, width, height });
+    setCameraBoundaries((prev) => [...prev, { ...pos, width, height }]);
   };
 
-  const removeCameraBoundary = () => {
+  const removeCameraBoundary = (index: number) => {
     pushUndo();
-    setCameraBoundary(null);
+    setCameraBoundaries((prev) => prev.filter((_, i) => i !== index));
   };
 
   // 削除したアイテムが選択中だった場合は選択を解除する(赤枠・コピー
@@ -1521,7 +1543,7 @@ export default function TemplateEditor({
       spawnPoint,
       warpPoints,
       placedObjects,
-      cameraBoundary,
+      cameraBoundaries,
       logoZones,
     );
     if (!result.ok) {
@@ -1563,7 +1585,7 @@ export default function TemplateEditor({
       spawnPoint,
       warpPoints,
       placedObjects,
-      cameraBoundary,
+      cameraBoundaries,
       logoZones,
     );
     if (!result.ok) {
@@ -1583,7 +1605,7 @@ export default function TemplateEditor({
     spawnPoint,
     warpPoints,
     placedObjects,
-    cameraBoundary,
+    cameraBoundaries,
     logoZones,
     router,
   ]);
@@ -2061,14 +2083,19 @@ export default function TemplateEditor({
           <div className="flex gap-2">
             <button
               onClick={addCameraBoundary}
-              disabled={!!cameraBoundary}
+              disabled={cameraBoundaries.length >= MAX_CAMERA_BOUNDARIES}
               className="flex-1 rounded-lg bg-slate-800 px-3 py-1.5 text-xs font-semibold text-white hover:bg-slate-700 disabled:opacity-40"
             >
-              ＋画面境界{cameraBoundary ? "(設置済み)" : ""}
+              ＋画面境界
+              {cameraBoundaries.length >= MAX_CAMERA_BOUNDARIES
+                ? "(設置済み)"
+                : ""}
             </button>
-            {cameraBoundary && (
+            {cameraBoundaries.length > 0 && (
               <button
-                onClick={removeCameraBoundary}
+                onClick={() =>
+                  removeCameraBoundary(cameraBoundaries.length - 1)
+                }
                 className="flex-1 rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-600 hover:bg-slate-50"
               >
                 削除
@@ -2410,7 +2437,9 @@ export default function TemplateEditor({
                 <p className="font-semibold text-slate-700">【画面境界】</p>
                 <p>
                   ・ルーム内で画面(カメラ)が追いかける範囲を、この点線の
-                  枠の内側だけに制限する(1つだけ設置可能)
+                  枠の内側だけに制限する(2つまで設置可能。アバターがいる
+                  方の境界の中で画面が止まる。重なっている所では、先に
+                  置いた方(画面境界1)を使う)
                 </p>
                 <p>
                   ・アバターが枠の外へ出ても、画面はそこで止まりアバター
@@ -2572,23 +2601,24 @@ export default function TemplateEditor({
                 あると、画面境界の下に隠れた壁・エリア・オブジェクトへ
                 ポインター操作が届かず、移動・リサイズができなくなっていた
                 ため)。 */}
-            {cameraBoundary && (
+            {cameraBoundaries.map((boundary, index) => (
               <div
+                key={`camera-boundary-${index}`}
                 onPointerDown={(e) =>
-                  handleCameraBoundaryPointerDown(e, "move")
+                  handleCameraBoundaryPointerDown(e, index, "move")
                 }
                 className="absolute flex cursor-move items-start justify-center border-2 border-dashed border-violet-500 bg-violet-500/10 text-center text-[10px] font-semibold text-violet-600"
                 style={{
-                  left: cameraBoundary.x * scale,
-                  top: cameraBoundary.y * scale,
-                  width: cameraBoundary.width * scale,
-                  height: cameraBoundary.height * scale,
+                  left: boundary.x * scale,
+                  top: boundary.y * scale,
+                  width: boundary.width * scale,
+                  height: boundary.height * scale,
                 }}
               >
-                🖥️ 画面境界
+                🖥️ 画面境界{index + 1}
                 <button
                   onPointerDown={(e) => e.stopPropagation()}
-                  onClick={removeCameraBoundary}
+                  onClick={() => removeCameraBoundary(index)}
                   className="absolute right-0 top-0 rounded bg-red-600 px-1.5 text-[10px] leading-4 text-white"
                 >
                   ×
@@ -2597,30 +2627,30 @@ export default function TemplateEditor({
                     どこからでもドラッグでリサイズできる。回転は非対応。 */}
                 <div
                   onPointerDown={(e) =>
-                    handleCameraBoundaryPointerDown(e, "resize", "br")
+                    handleCameraBoundaryPointerDown(e, index, "resize", "br")
                   }
                   className="absolute bottom-0 right-0 h-3 w-3 cursor-nwse-resize"
                 />
                 <div
                   onPointerDown={(e) =>
-                    handleCameraBoundaryPointerDown(e, "resize", "tl")
+                    handleCameraBoundaryPointerDown(e, index, "resize", "tl")
                   }
                   className="absolute left-0 top-0 h-3 w-3 cursor-nwse-resize"
                 />
                 <div
                   onPointerDown={(e) =>
-                    handleCameraBoundaryPointerDown(e, "resize", "tr")
+                    handleCameraBoundaryPointerDown(e, index, "resize", "tr")
                   }
                   className="absolute right-0 top-0 h-3 w-3 cursor-nesw-resize"
                 />
                 <div
                   onPointerDown={(e) =>
-                    handleCameraBoundaryPointerDown(e, "resize", "bl")
+                    handleCameraBoundaryPointerDown(e, index, "resize", "bl")
                   }
                   className="absolute bottom-0 left-0 h-3 w-3 cursor-nesw-resize"
                 />
               </div>
-            )}
+            ))}
 
             {/* 装飾オブジェクト(2026-09追加)。壁と違い実際に画像として表示
                 され、当たり判定は持たない。ドラッグ・リサイズ・回転の操作感は

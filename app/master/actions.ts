@@ -16,7 +16,7 @@ import type {
   LogoZone,
   Rect,
 } from "@/lib/types";
-import { MAX_LOGO_ZONES } from "@/lib/types";
+import { MAX_LOGO_ZONES, MAX_CAMERA_BOUNDARIES } from "@/lib/types";
 
 // Server Actionからthrowしたエラーは、本番ビルドでは詳細メッセージが
 // Next.jsによって「An error occurred in the Server Components render...」
@@ -111,6 +111,22 @@ function isValidLogoZones(value: unknown): value is LogoZone[] {
   );
 }
 
+// cameraBoundariesの形(配列・各要素のx/y/width/height・件数上限)をここで
+// サーバー側として確かめる(isValidLogoZonesと同じ考え方)。
+function isValidCameraBoundaries(value: unknown): value is Rect[] {
+  if (!Array.isArray(value)) return false;
+  if (value.length > MAX_CAMERA_BOUNDARIES) return false;
+  return value.every(
+    (r) =>
+      typeof r === "object" &&
+      r !== null &&
+      typeof (r as Rect).x === "number" &&
+      typeof (r as Rect).y === "number" &&
+      typeof (r as Rect).width === "number" &&
+      typeof (r as Rect).height === "number",
+  );
+}
+
 export async function updateTemplateLayout(
   templateId: string,
   obstacles: Obstacle[],
@@ -120,7 +136,7 @@ export async function updateTemplateLayout(
   spawnPoint: { x: number; y: number } | null,
   warpPoints: WarpPoint[],
   placedObjects: PlacedObject[],
-  cameraBoundary: Rect | null,
+  cameraBoundaries: Rect[],
   logoZones: LogoZone[],
 ): Promise<ActionResult> {
   const { supabase } = await requireMaster();
@@ -128,6 +144,12 @@ export async function updateTemplateLayout(
     return {
       ok: false,
       error: `ロゴ区画は最大${MAX_LOGO_ZONES}個までです`,
+    };
+  }
+  if (!isValidCameraBoundaries(cameraBoundaries)) {
+    return {
+      ok: false,
+      error: `画面境界は最大${MAX_CAMERA_BOUNDARIES}個までです`,
     };
   }
   const { error } = await supabase
@@ -141,7 +163,7 @@ export async function updateTemplateLayout(
       spawn_y: spawnPoint?.y ?? null,
       warp_points: warpPoints,
       placed_objects: placedObjects,
-      camera_boundary: cameraBoundary,
+      camera_boundary: cameraBoundaries,
       logo_zones: logoZones,
     })
     .eq("id", templateId);
