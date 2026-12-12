@@ -57,7 +57,7 @@ export default function AdminInviteRoomModal({
   const [resettingRoomLogo, setResettingRoomLogo] = useState(false);
 
   const roomLogoPreviewUrl = roomLogoCanEdit
-    ? roomLogoImageUrl
+    ? roomLogoImageUrl ?? defaultLogoImageUrl
     : defaultLogoImageUrl;
 
   const handleRoomLogoFileChange = async (
