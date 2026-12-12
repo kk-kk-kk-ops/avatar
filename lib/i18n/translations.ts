@@ -434,6 +434,12 @@ const ja: Record<string, string> = {
   "room.occupantsModalSelfTag": "(自分)",
   "room.occupantsModalEmpty": "在室者がいません",
   "room.occupantsModalInCallTag": "ビデオ通話中",
+  "room.occupantsOnline": "オンライン",
+  "room.occupantsOffline": "オフライン",
+  "room.occupantsBlocked": "ブロック中",
+  "room.occupantsLastLogin": "最終ログイン: {date}",
+  "room.occupantsBlock": "ブロック",
+  "room.occupantsUnblock": "ブロック解除",
 
   "room.inviteRoomModalTitle": "招待・ルーム",
   "room.roomDesignChangeConfirm":
@@ -471,12 +477,9 @@ const ja: Record<string, string> = {
 
   "admin.unreadAnnouncementsAria": "未読のお知らせがあります",
 
-  "admin.forceLeave": "強制退出",
   "admin.forceLeaveConfirm":
     "{name}さんを強制退出させ、管理者が解除するまで再入室できないようにします。よろしいですか?",
-  "admin.bannedParticipants": "強制退出させた参加者(再入室不可)",
   "admin.unnamed": "(名前未設定)",
-  "admin.unban": "解除",
   "admin.roomNotFound": "ルームが見つかりません",
   "admin.banFailedWarning":
     "退出させましたが、再入室防止(BAN)の登録に失敗しました。データベースの設定を確認してください。",
@@ -489,6 +492,7 @@ const ja: Record<string, string> = {
     "退出させましたが、本人確認ができなかったためBANしていません。",
   "admin.accountVerificationFailed": "アカウント情報の確認に失敗しました",
   "admin.banListFailed": "BAN一覧の取得に失敗しました",
+  "admin.memberListFailed": "メンバー一覧の取得に失敗しました",
   "admin.livekitDisconnectFailedWarning":
     "LiveKitからの強制退去に失敗しました。本人がまだ通話に参加している場合があるため、手動でご確認ください。",
   "admin.livekitDisconnectTimeoutWarning":
@@ -967,6 +971,12 @@ const en: Record<string, string> = {
   "room.occupantsModalSelfTag": "(you)",
   "room.occupantsModalEmpty": "No one is here",
   "room.occupantsModalInCallTag": "On video call",
+  "room.occupantsOnline": "Online",
+  "room.occupantsOffline": "Offline",
+  "room.occupantsBlocked": "Blocked",
+  "room.occupantsLastLogin": "Last login: {date}",
+  "room.occupantsBlock": "Block",
+  "room.occupantsUnblock": "Unblock",
 
   "room.inviteRoomModalTitle": "Invite & Room",
   "room.roomDesignChangeConfirm":
@@ -1005,12 +1015,9 @@ const en: Record<string, string> = {
 
   "admin.unreadAnnouncementsAria": "You have unread announcements",
 
-  "admin.forceLeave": "Remove",
   "admin.forceLeaveConfirm":
     "This will remove {name} and prevent them from rejoining until an admin allows it. Are you sure?",
-  "admin.bannedParticipants": "Removed participants (can't rejoin)",
   "admin.unnamed": "(No name set)",
-  "admin.unban": "Allow rejoin",
   "admin.roomNotFound": "Room not found",
   "admin.banFailedWarning":
     "The participant was removed, but blocking them from rejoining failed. Please check the database configuration.",
@@ -1023,6 +1030,7 @@ const en: Record<string, string> = {
     "The participant was removed, but they weren't banned because their identity couldn't be verified.",
   "admin.accountVerificationFailed": "Failed to verify your account",
   "admin.banListFailed": "Failed to load the ban list",
+  "admin.memberListFailed": "Failed to load the member list",
   "admin.livekitDisconnectFailedWarning":
     "Failed to remove the participant from LiveKit. They may still be in the call, so please check manually.",
   "admin.livekitDisconnectTimeoutWarning":

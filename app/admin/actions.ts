@@ -712,6 +712,57 @@ export async function listBannedParticipants(locale: Locale = "ja"): Promise<
   };
 }
 
+// 在室者一覧作り直し(2026-12)。account_membersに載っている(=招待URL経由
+// などで一度でもこのルームに入った)メンバーの一覧を取得する。list_account_
+// members RPC自体は以前から用意されていたが、クライアント側から呼ぶ場所が
+// 無かった(docs/room-membership-plan.mdの「メンバー」タブ計画時の名残)。
+export async function listRoomMembersFromModal(locale: Locale = "ja"): Promise<
+  | {
+      ok: true;
+      data: {
+        userId: string;
+        displayName: string | null;
+        lastAccessedAt: string;
+      }[];
+    }
+  | { ok: false; error: string }
+> {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: translate(locale, "admin.loginRequired") };
+
+  const verified = await requireVerifiedBillingAccount(supabase, user.id);
+  if (!verified.ok) {
+    return { ok: false, error: translate(locale, "admin.accountVerificationFailed") };
+  }
+
+  const { data, error } = await supabase.rpc("list_account_members", {
+    p_account_id: verified.account.id,
+  });
+  if (error) {
+    // eslint-disable-next-line no-console
+    console.error("メンバー一覧の取得に失敗しました", error);
+    return { ok: false, error: translate(locale, "admin.memberListFailed") };
+  }
+
+  return {
+    ok: true,
+    data: (
+      (data ?? []) as {
+        user_id: string;
+        display_name: string | null;
+        last_accessed_at: string;
+      }[]
+    ).map((row) => ({
+      userId: row.user_id,
+      displayName: row.display_name,
+      lastAccessedAt: row.last_accessed_at,
+    })),
+  };
+}
+
 export async function kickParticipantFromModal(
   roomId: string,
   participantId: string,
