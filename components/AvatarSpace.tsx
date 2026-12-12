@@ -815,7 +815,9 @@ function getCameraRangeForSelf(
   return getCameraRange(containingBoundary, mapSize);
 }
 
-// 倍率の下限(範囲全体が画面に収まる倍率。ただし基本の倍率より大きく
+// 倍率の下限(範囲が画面いっぱいに広がる倍率。2026-12変更:これより縮小
+// すると範囲の外〈画面境界の外、境界が無ければ地図の外〉が映ってしまう
+// ため、範囲の外が映らない倍率を下限にする。ただし基本の倍率より大きく
 // なる=範囲がもともと画面より狭い場合は、基本の倍率を下限にする)と
 // 上限(基本の倍率の2倍)。
 function getZoomScaleBounds(
@@ -824,11 +826,11 @@ function getZoomScaleBounds(
   viewportHeight: number,
   baseScale: number,
 ): { minScale: number; maxScale: number } {
-  const fitScale =
+  const fillScale =
     range.width > 0 && range.height > 0
-      ? Math.min(viewportWidth / range.width, viewportHeight / range.height)
+      ? Math.max(viewportWidth / range.width, viewportHeight / range.height)
       : baseScale;
-  return { minScale: Math.min(fitScale, baseScale), maxScale: baseScale * 2 };
+  return { minScale: Math.min(fillScale, baseScale), maxScale: baseScale * 2 };
 }
 
 // 画面に映す位置(カメラ)。アバター(focusX, focusY)を中心に追いかける。

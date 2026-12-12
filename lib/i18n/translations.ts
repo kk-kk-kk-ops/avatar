@@ -428,7 +428,7 @@ const ja: Record<string, string> = {
 
   "room.goToMasterPanel": "マスター画面へ",
 
-  "room.showOccupants": "在室者を表示",
+  "room.showOccupants": "在籍者",
   "room.occupantsModalTitle": "在室者一覧",
   "room.occupantsModalCount": "{count}人が在室中",
   "room.occupantsModalSelfTag": "(自分)",
@@ -440,6 +440,8 @@ const ja: Record<string, string> = {
   "room.occupantsLastLogin": "最終ログイン: {date}",
   "room.occupantsBlock": "ブロック",
   "room.occupantsUnblock": "ブロック解除",
+  "room.occupantsBlockOfflineConfirm":
+    "{name}さんを、管理者が解除するまで入室できないようにします。よろしいですか?",
 
   "room.inviteRoomModalTitle": "招待・ルーム",
   "room.roomDesignChangeConfirm":
@@ -493,6 +495,8 @@ const ja: Record<string, string> = {
   "admin.accountVerificationFailed": "アカウント情報の確認に失敗しました",
   "admin.banListFailed": "BAN一覧の取得に失敗しました",
   "admin.memberListFailed": "メンバー一覧の取得に失敗しました",
+  "admin.targetNotMember": "対象の利用者が見つかりません",
+  "admin.blockFailed": "ブロックに失敗しました",
   "admin.livekitDisconnectFailedWarning":
     "LiveKitからの強制退去に失敗しました。本人がまだ通話に参加している場合があるため、手動でご確認ください。",
   "admin.livekitDisconnectTimeoutWarning":
@@ -965,7 +969,7 @@ const en: Record<string, string> = {
 
   "room.goToMasterPanel": "Go to master screen",
 
-  "room.showOccupants": "Show occupants",
+  "room.showOccupants": "Members",
   "room.occupantsModalTitle": "Occupants",
   "room.occupantsModalCount": "{count} people present",
   "room.occupantsModalSelfTag": "(you)",
@@ -977,6 +981,8 @@ const en: Record<string, string> = {
   "room.occupantsLastLogin": "Last login: {date}",
   "room.occupantsBlock": "Block",
   "room.occupantsUnblock": "Unblock",
+  "room.occupantsBlockOfflineConfirm":
+    "This will prevent {name} from joining until an admin allows it. Are you sure?",
 
   "room.inviteRoomModalTitle": "Invite & Room",
   "room.roomDesignChangeConfirm":
@@ -1031,6 +1037,8 @@ const en: Record<string, string> = {
   "admin.accountVerificationFailed": "Failed to verify your account",
   "admin.banListFailed": "Failed to load the ban list",
   "admin.memberListFailed": "Failed to load the member list",
+  "admin.targetNotMember": "Could not find that member",
+  "admin.blockFailed": "Failed to block",
   "admin.livekitDisconnectFailedWarning":
     "Failed to remove the participant from LiveKit. They may still be in the call, so please check manually.",
   "admin.livekitDisconnectTimeoutWarning":

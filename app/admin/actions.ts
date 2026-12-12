@@ -763,6 +763,59 @@ export async function listRoomMembersFromModal(locale: Locale = "ja"): Promise<
   };
 }
 
+// 在室者一覧作り直し・オフラインの人にもブロック(2026-12)。オフラインの
+// 相手はLiveKit参加者として存在しないため、performKickのような本人確認
+// (resolveLivekitParticipantUserId)は行えない。account_members(=一度でも
+// このルームに入った人)に載っていることだけを確かめ、banned_participants
+// に直接登録する。LiveKit・Indigo・force-leaveは行わない(つながっていない
+// ため)。
+export async function blockMemberFromModal(
+  targetUserId: string,
+  locale: Locale = "ja",
+): Promise<ActionResult> {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) return { ok: false, error: translate(locale, "admin.loginRequired") };
+
+  const verified = await requireVerifiedBillingAccount(supabase, user.id);
+  if (!verified.ok) {
+    return { ok: false, error: translate(locale, "admin.accountVerificationFailed") };
+  }
+
+  if (targetUserId === user.id) {
+    return { ok: false, error: translate(locale, "admin.cannotKickSelf") };
+  }
+
+  const { data: members, error: membersError } = await supabase.rpc(
+    "list_account_members",
+    { p_account_id: verified.account.id },
+  );
+  if (membersError) {
+    // eslint-disable-next-line no-console
+    console.error("メンバー一覧の取得に失敗しました", membersError);
+    return { ok: false, error: translate(locale, "admin.memberListFailed") };
+  }
+  const isMember = (
+    (members ?? []) as { user_id: string }[]
+  ).some((row) => row.user_id === targetUserId);
+  if (!isMember) {
+    return { ok: false, error: translate(locale, "admin.targetNotMember") };
+  }
+
+  const { error: banError } = await supabase
+    .from("banned_participants")
+    .upsert({ account_id: verified.account.id, user_id: targetUserId });
+  if (banError) {
+    // eslint-disable-next-line no-console
+    console.error("BAN登録に失敗しました", banError);
+    return { ok: false, error: translate(locale, "admin.blockFailed") };
+  }
+
+  return { ok: true };
+}
+
 export async function kickParticipantFromModal(
   roomId: string,
   participantId: string,

@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useLocale } from "@/lib/i18n/LocaleContext";
 import {
+  blockMemberFromModal,
   kickParticipantFromModal,
   listBannedParticipants,
   listRoomMembersFromModal,
@@ -21,9 +22,9 @@ import {
 // 作り直し(2026-12)。今いる人(occupants)だけでなく、一度でもこのルームに
 // 入ったことがある人(account_members、listRoomMembersFromModal経由)・
 // ブロック中の人(listBannedParticipants)の3つをuserIdで突き合わせ、1つの
-// 一覧にする。ブロックできるのは今オンラインの人だけ(handleKickは今まで
-// 通りLiveKit上の本人確認が前提のため、オフラインの相手には使えない)。
-// オフラインの人は一覧に出すだけで、ボタンは出さない。
+// 一覧にする。オンラインの人はhandleKick(LiveKit上の本人確認が前提)、
+// オフラインの人はblockMemberFromModal(account_membersに載っているかだけ
+// 確認。LiveKit上の確認は行えないため別経路、2026-12追加)でブロックする。
 
 export type AdminOccupant = {
   id: string;
@@ -90,6 +91,7 @@ export default function AdminOccupantsModal({
   const [kickError, setKickError] = useState<string | null>(null);
   const [unbanningUserId, setUnbanningUserId] = useState<string | null>(null);
   const [unbanError, setUnbanError] = useState<string | null>(null);
+  const [blockingUserId, setBlockingUserId] = useState<string | null>(null);
   // presenceから消えるまで数秒かかるため、強制退出が成功した相手のidを
   // 覚えておき、その間ボタンを押せないままにする(2026-11 M-2修正。
   // 一覧から行自体を消す楽観的更新はしない)。
@@ -155,6 +157,27 @@ export default function AdminOccupantsModal({
     // ブロックされなかった時は、presence から消えるまで数秒「オンライン」
     // のまま残るため、その間もう一度押せないようにする。
     setKickedIds((prev) => new Set(prev).add(occupant.id));
+    await refreshLists();
+  };
+
+  // オフラインの相手のブロック(2026-12追加)。handleKickと違い、LiveKit上の
+  // 本人確認は行えない(つながっていないため)ので、別のサーバーアクション
+  // (blockMemberFromModal)を呼ぶ。
+  const handleBlockOffline = async (userId: string, name: string | null) => {
+    if (
+      !window.confirm(
+        t("room.occupantsBlockOfflineConfirm", { name: name ?? t("admin.unnamed") }),
+      )
+    )
+      return;
+    setKickError(null);
+    setBlockingUserId(userId);
+    const result = await blockMemberFromModal(userId, locale);
+    setBlockingUserId(null);
+    if (!result.ok) {
+      setKickError(result.error);
+      return;
+    }
     await refreshLists();
   };
 
@@ -349,6 +372,18 @@ export default function AdminOccupantsModal({
                     className="shrink-0 rounded border border-red-200 px-2 py-0.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
                   >
                     {kickingId === row.occupant.id
+                      ? t("common.processing")
+                      : t("room.occupantsBlock")}
+                  </button>
+                )}
+                {!row.isSelf && row.status === "offline" && (
+                  <button
+                    type="button"
+                    onClick={() => handleBlockOffline(row.key, row.name)}
+                    disabled={blockingUserId === row.key}
+                    className="shrink-0 rounded border border-red-200 px-2 py-0.5 text-xs font-semibold text-red-600 hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-50"
+                  >
+                    {blockingUserId === row.key
                       ? t("common.processing")
                       : t("room.occupantsBlock")}
                   </button>
