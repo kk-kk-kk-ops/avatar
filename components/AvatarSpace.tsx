@@ -126,10 +126,9 @@ import { DAILY_IMAGE_UPLOAD_LIMIT } from "@/lib/types";
 import { checkMemberRoomAccess } from "@/lib/checkMemberRoomAccess";
 import {
   getHasUnreadAnnouncements,
-  replaceRoomLogo,
   resetRoomLogo,
 } from "@/app/admin/actions";
-import { uploadRoomLogoRawImageClient } from "@/lib/uploadRoomLogo";
+import { uploadAndReplaceRoomLogo } from "@/lib/roomLogoEditing";
 import { performLogout } from "@/components/auth/LogoutButton";
 
 // 管理画面モーダル化 M-1(2026-11)。管理者がボタンを押すまでチャンクを
@@ -792,11 +791,11 @@ function getCameraRange(
   return boundary ?? { x: 0, y: 0, width: mapSize.width, height: mapSize.height };
 }
 
-// カメラ境界(2026-10追加、2026-12に2個まで対応)が設定されていても、
+// カメラ境界(2026-10追加、2026-12に複数個まで対応)が設定されていても、
 // 自分(selfX, selfY)がどの境界の中にもいない間は、一時的に境界なし
 // (地図全体)へフォールバックする(2026-10報告: 軸ごとに個別判定すると、
 // 横方向だけ境界の外に出ても縦方向の境界が残ってしまっていた)。複数の
-// 境界が重なっている場合は、配列の先頭(画面境界1)を使う。moveLoop・
+// 境界が重なっている場合は、配列の先頭(番号の小さい方)を使う。moveLoop・
 // zoomBy・JSXの初期値計算の3か所で同じ判定を使うための共通関数。
 function getCameraRangeForSelf(
   boundaries: Rect[],
@@ -2158,6 +2157,44 @@ export default function AvatarSpace({
     null,
   );
   const [roomPlanForLogo, setRoomPlanForLogo] = useState<PlanId | null>(null);
+  // ②-2(2026-12追加)。"room-logo-changed" broadcastを受けた時の再取得。
+  // 受信は誰からでも起こりうる(偽の合図を含む)ため、payloadは使わず常に
+  // get_room_logo_infoをDBから読み直す。短時間に複数回届いても読み直しが
+  // 重ならないよう、実行中なら「もう一度だけ」を予約する簡単な形にする。
+  const roomLogoRefreshInFlightRef = useRef(false);
+  const roomLogoRefreshPendingRef = useRef(false);
+  const refreshRoomLogoInfo = useCallback(async () => {
+    if (roomLogoRefreshInFlightRef.current) {
+      roomLogoRefreshPendingRef.current = true;
+      return;
+    }
+    roomLogoRefreshInFlightRef.current = true;
+    try {
+      const { data: logoInfoRows, error: logoInfoError } =
+        await supabase.rpc("get_room_logo_info", { p_room_id: roomId });
+      if (logoInfoError) {
+        // eslint-disable-next-line no-console
+        console.error("ルームロゴ情報の取得に失敗しました", logoInfoError);
+      } else {
+        const logoInfo = (
+          logoInfoRows as
+            | Array<{ logo_image_url: string | null; plan: string | null }>
+            | null
+        )?.[0];
+        setRoomLogoImageUrl(logoInfo?.logo_image_url ?? null);
+        setRoomPlanForLogo((logoInfo?.plan as PlanId | undefined) ?? null);
+      }
+    } catch (err) {
+      // eslint-disable-next-line no-console
+      console.error("ルームロゴ情報の取得に失敗しました", err);
+    } finally {
+      roomLogoRefreshInFlightRef.current = false;
+      if (roomLogoRefreshPendingRef.current) {
+        roomLogoRefreshPendingRef.current = false;
+        refreshRoomLogoInfo();
+      }
+    }
+  }, [roomId, supabase]);
   // ワープ直後、瞬間移動先の丸にも重なっているため、そのまま同じフレームで
   // 逆方向へワープし直してしまう(行ったり来たりの無限ループ)のを防ぐため、
   // 「現在重なっている(と扱っている)ワープ地点のID」を記録する。時間経過
@@ -7159,6 +7196,12 @@ export default function AvatarSpace({
           );
           setTimeout(() => window.location.reload(), 1500);
         })
+        // この broadcast はルームの参加者なら誰でも送れるため、payload の
+        // URL は信用せず、DB から読み直す。偽の合図が来ても、読み直しが
+        // 1回起きるだけ(2026-12追加)。
+        .on("broadcast", { event: "room-logo-changed" }, () => {
+          refreshRoomLogoInfo();
+        })
         // webrtc-offer/webrtc-answer/webrtc-iceの自前シグナリングは
         // LiveKit移行(Phase2〜4)により不要になったためPhase6で削除した。
         .subscribe(async (status, err) => {
@@ -11367,19 +11410,12 @@ export default function AvatarSpace({
       setRoomLogoError(null);
       setRoomLogoUploading(true);
       try {
-        const rawPath = await uploadRoomLogoRawImageClient(room.id, file);
-        const result = await replaceRoomLogo(room.id, rawPath);
+        const result = await uploadAndReplaceRoomLogo(room.id, file);
         if (!result.ok) {
           setRoomLogoError(result.error);
           return;
         }
         setLobbyRoomLogoImageUrl(result.url);
-      } catch (err) {
-        setRoomLogoError(
-          err instanceof Error
-            ? err.message
-            : "画像のアップロードに失敗しました",
-        );
       } finally {
         setRoomLogoUploading(false);
       }
@@ -11777,6 +11813,10 @@ export default function AvatarSpace({
     roomLogoImageUrl
       ? roomLogoImageUrl
       : defaultLogoImageUrl;
+  // 「招待・ルーム」画面でロゴを変更できるかどうか(standard・proのみ、
+  // ロビーのroomLogoCanEditと同じ判定をこの会議室内の状態で行う)。
+  const inRoomLogoCanEdit =
+    !!roomPlanForLogo && !!PLANS[roomPlanForLogo]?.roomLogoEnabled;
 
   const playerList = Object.values(players);
 
@@ -15087,6 +15127,12 @@ export default function AvatarSpace({
       {showAdminInviteRoomModal && (
         <AdminInviteRoomModal
           onClose={() => setShowAdminInviteRoomModal(false)}
+          roomId={roomId}
+          logoSectionEnabled={logoZones.length > 0}
+          roomLogoCanEdit={inRoomLogoCanEdit}
+          roomLogoImageUrl={roomLogoImageUrl}
+          defaultLogoImageUrl={defaultLogoImageUrl}
+          onLogoChanged={setRoomLogoImageUrl}
         />
       )}
 

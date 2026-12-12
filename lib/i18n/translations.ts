@@ -512,6 +512,9 @@ const ja: Record<string, string> = {
   "admin.roomTemplateUpdateFailed": "ルームデザインの変更に失敗しました",
   "admin.roomInfoLoadFailed": "ルーム情報の取得に失敗しました",
 
+  "admin.logoChangeNoticeImmediate":
+    "ロゴの変更は、今ルームにいる人を含めて、すぐに反映されます",
+
   "admin.inviterNameHint":
     "招待者名(招待URLからのログイン画面に「〇〇〇さんからの招待」と表示されます)",
   "admin.inviterNamePlaceholder": "例: 山田太郎",
@@ -1053,6 +1056,9 @@ const en: Record<string, string> = {
   "admin.roomDesignNotFound": "Room design not found",
   "admin.roomTemplateUpdateFailed": "Failed to change the room design",
   "admin.roomInfoLoadFailed": "Failed to load room information",
+
+  "admin.logoChangeNoticeImmediate":
+    "Logo changes take effect immediately, including for anyone currently in the room",
 
   "admin.inviterNameHint":
     "Inviter name (shown as \"Invited by ___\" on the login screen reached via the invite link)",

@@ -6,9 +6,11 @@ import {
   getAdminInviteInfo,
   getAdminRoomInfo,
   regenerateInviteTokenFromModal,
+  resetRoomLogo,
   updateInviteInviterNameFromModal,
   updateRoomTemplateFromModal,
 } from "@/app/admin/actions";
+import { uploadAndReplaceRoomLogo } from "@/lib/roomLogoEditing";
 
 // 管理画面モーダル化 M-3(2026-11)。会議室画面の設定パネルから開く、
 // 招待URL・招待者名・ルームデザインの表示・変更。AdminOccupantsModal.tsx
@@ -30,10 +32,69 @@ type TemplateOption = {
 
 export default function AdminInviteRoomModal({
   onClose,
+  roomId,
+  logoSectionEnabled,
+  roomLogoCanEdit,
+  roomLogoImageUrl,
+  defaultLogoImageUrl,
+  onLogoChanged,
 }: {
   onClose: () => void;
+  // ②-2(2026-12追加)。「招待・ルーム」画面でのロゴ変更。値・処理は
+  // components/AvatarSpace.tsxのロビーのロゴのまとまりと同じもの(propsで
+  // 受け取るだけで、ここではロジックを持たない)。
+  roomId: string;
+  logoSectionEnabled: boolean;
+  roomLogoCanEdit: boolean;
+  roomLogoImageUrl: string | null;
+  defaultLogoImageUrl: string | null;
+  onLogoChanged: (url: string | null) => void;
 }) {
   const { t, locale } = useLocale();
+
+  const [roomLogoUploading, setRoomLogoUploading] = useState(false);
+  const [roomLogoError, setRoomLogoError] = useState<string | null>(null);
+  const [resettingRoomLogo, setResettingRoomLogo] = useState(false);
+
+  const roomLogoPreviewUrl = roomLogoCanEdit
+    ? roomLogoImageUrl
+    : defaultLogoImageUrl;
+
+  const handleRoomLogoFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>,
+  ) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setRoomLogoError(null);
+    setRoomLogoUploading(true);
+    try {
+      const result = await uploadAndReplaceRoomLogo(roomId, file);
+      if (!result.ok) {
+        setRoomLogoError(result.error);
+        return;
+      }
+      onLogoChanged(result.url);
+    } finally {
+      setRoomLogoUploading(false);
+    }
+  };
+
+  const handleResetRoomLogo = async () => {
+    if (!window.confirm(t("lobby.resetRoomLogoConfirm"))) return;
+    setRoomLogoError(null);
+    setResettingRoomLogo(true);
+    try {
+      const result = await resetRoomLogo(roomId);
+      if (!result.ok) {
+        setRoomLogoError(result.error);
+        return;
+      }
+      onLogoChanged(result.url);
+    } finally {
+      setResettingRoomLogo(false);
+    }
+  };
 
   const [inviteToken, setInviteToken] = useState("");
   const [inviteLoadError, setInviteLoadError] = useState<string | null>(null);
@@ -360,6 +421,71 @@ export default function AdminInviteRoomModal({
           )}
           {applyError && <p className="text-xs text-red-600">{applyError}</p>}
         </div>
+
+        {/* ②-2(2026-12追加)。ロビーの「ルーム内ロゴ」のまとまりと同じ動き
+            (lib/roomLogoEditing.tsのuploadAndReplaceRoomLogoを共有)。
+            保存に成功すると、サーバー側からの合図で、今ルームにいる全員
+            (このタブ自身を含む)にも反映される(components/AvatarSpace.tsx
+            の"room-logo-changed" broadcast参照)。 */}
+        {logoSectionEnabled && (
+          <div className="mt-4 border-t border-slate-100 pt-3">
+            <p className="mb-2 text-xs font-semibold text-slate-500">
+              {t("lobby.logoSectionTitle")}
+            </p>
+            <div className="mb-2 flex h-20 w-full items-center justify-center overflow-hidden rounded-lg border border-slate-200 bg-slate-50">
+              {roomLogoPreviewUrl ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img
+                  src={roomLogoPreviewUrl}
+                  alt=""
+                  className="max-h-full max-w-full object-contain"
+                />
+              ) : (
+                <span className="text-xs text-slate-400">
+                  {t("lobby.logoNone")}
+                </span>
+              )}
+            </div>
+            <div className="flex items-center gap-2">
+              <label
+                className={`rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 ${
+                  roomLogoCanEdit
+                    ? "cursor-pointer hover:bg-slate-100"
+                    : "cursor-not-allowed opacity-50"
+                }`}
+              >
+                {roomLogoUploading
+                  ? t("lobby.logoUploading")
+                  : t("lobby.logoUploadButton")}
+                <input
+                  type="file"
+                  accept="image/jpeg,image/png,image/webp"
+                  className="hidden"
+                  disabled={roomLogoUploading || !roomLogoCanEdit}
+                  onChange={handleRoomLogoFileChange}
+                />
+              </label>
+              {roomLogoCanEdit && roomLogoImageUrl && (
+                <button
+                  type="button"
+                  onClick={handleResetRoomLogo}
+                  disabled={resettingRoomLogo}
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 hover:bg-slate-100 disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {t("lobby.logoResetButton")}
+                </button>
+              )}
+            </div>
+            <p className="mt-1 text-[10px] text-slate-500">
+              {roomLogoCanEdit
+                ? t("admin.logoChangeNoticeImmediate")
+                : t("lobby.logoPlanRestricted")}
+            </p>
+            {roomLogoCanEdit && roomLogoError && (
+              <p className="mt-1 text-[10px] text-red-600">{roomLogoError}</p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

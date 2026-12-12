@@ -414,7 +414,7 @@ alter table public.templates
 alter table public.templates
   add column if not exists thumbnail_image_url text;
 
--- カメラ境界(2026-10追加、2026-12にRectの配列化)。Rectの配列(最大2個。
+-- カメラ境界(2026-10追加、2026-12にRectの配列化)。Rectの配列(最大5個。
 -- 古い1つの形{x,y,width,height}、未設定nullも読める)。設定すると、
 -- アバター空間内のカメラ(画面の表示範囲)が、アバターがいる方の矩形の
 -- 外側へは追従しなくなる(そこから先はアバターだけが動く)。配列が空・

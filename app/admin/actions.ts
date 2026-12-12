@@ -912,6 +912,27 @@ async function removeOldRoomLogoIfAny(
 
 type RoomLogoInfoRow = { logo_image_url: string | null; plan: string | null };
 
+// ロゴ変更の即時反映(2026-12追加)。replaceRoomLogo・resetRoomLogoの成功時
+// に、performUpdateRoomTemplateのforce-leaveと同じ書き方でサーバー側から
+// 送る。この合図はルームの参加者なら誰でも送れてしまうため、中身
+// (payload)にURLは入れない(受信側のcomponents/AvatarSpace.tsxは
+// payloadを使わず、必ずget_room_logo_infoをDBから読み直す。偽の合図が
+// 届いても、読み直しが1回起きるだけで、不正な値が表示されることはない)。
+// 送信に失敗しても、ロゴの保存自体は成功として返す(ログに出すだけ)。
+async function broadcastRoomLogoChanged(
+  supabase: ReturnType<typeof createClient>,
+  roomId: string,
+): Promise<void> {
+  try {
+    await supabase
+      .channel(`avatar-room-${roomId}`)
+      .httpSend("room-logo-changed", {});
+  } catch (err) {
+    // eslint-disable-next-line no-console
+    console.error("ロゴ変更の合図の送信に失敗しました", err);
+  }
+}
+
 // rawPath(uploadRoomLogoRawImageClientが"{roomId}/raw/"配下へ直接
 // アップロードした元画像)を、サービスロールで読み込み、sharpのmetadataで
 // 形式を確かめ(png/jpeg/webp以外、SVGを含めて拒否)、長い辺1600px以下に
@@ -1024,6 +1045,8 @@ export async function replaceRoomLogo(
     finalPath ?? undefined,
   );
 
+  await broadcastRoomLogoChanged(supabase, roomId);
+
   return { ok: true, url: publicUrl };
 }
 
@@ -1068,6 +1091,8 @@ export async function resetRoomLogo(
     roomId,
     logoInfo?.logo_image_url ?? null,
   );
+
+  await broadcastRoomLogoChanged(supabase, roomId);
 
   return { ok: true, url: null };
 }

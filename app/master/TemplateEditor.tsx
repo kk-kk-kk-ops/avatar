@@ -246,7 +246,7 @@ export default function TemplateEditor({
   const [warpPoints, setWarpPoints] = useState<WarpPoint[]>(
     template.warpPoints,
   );
-  // カメラ境界(2026-10追加、2026-12に2個まで対応)。設定すると、ルーム内の
+  // カメラ境界(2026-10追加、2026-12に複数個まで対応)。設定すると、ルーム内の
   // カメラ(画面の表示範囲)が、アバターがいる方の矩形の外側へは追従しなく
   // なる。1つのテンプレートにつき最大MAX_CAMERA_BOUNDARIES個。
   const [cameraBoundaries, setCameraBoundaries] = useState<Rect[]>(
@@ -2437,9 +2437,9 @@ export default function TemplateEditor({
                 <p className="font-semibold text-slate-700">【画面境界】</p>
                 <p>
                   ・ルーム内で画面(カメラ)が追いかける範囲を、この点線の
-                  枠の内側だけに制限する(2つまで設置可能。アバターがいる
-                  方の境界の中で画面が止まる。重なっている所では、先に
-                  置いた方(画面境界1)を使う)
+                  枠の内側だけに制限する(5つまで設置可能。アバターがいる
+                  境界の中で画面が止まる。重なっている所では、番号の小さい
+                  方を使う)
                 </p>
                 <p>
                   ・アバターが枠の外へ出ても、画面はそこで止まりアバター
