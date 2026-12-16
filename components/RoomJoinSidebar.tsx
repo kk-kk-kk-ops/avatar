@@ -53,22 +53,6 @@ export type RoomJoinSidebarProps = {
   isStoppingRecording: boolean;
   onLogout: () => void;
   isLoggingOut: boolean;
-  // ②-2(2026-11追加)。ロビーでのルームロゴ差し替え。アバター選択の上に
-  // 出す「ルーム内ロゴ」のまとまり。roomLogoEnabledがtrueの時だけ表示する
-  // (roomCardKind==="own"・テンプレートに区画が1つ以上、の2つがそろった
-  // 時にtrueになる。プランは条件から外した。判定はAvatarSpace.tsx側で
-  // 行う)。roomLogoCanEditはそのプランでロゴの差し替えができるか
-  // (standard・pro)。falseの時(free・light、プランが読めなかった時も
-  // 含む)は、プレビューを会議室に実際に出るロゴ(テンプレートのロゴ)に
-  // 固定し、「変更」ボタンは押せなくし、「デフォルトに戻す」は出さない。
-  roomLogoEnabled: boolean;
-  roomLogoCanEdit: boolean;
-  roomLogoPreviewUrl: string | null;
-  hasOwnRoomLogo: boolean;
-  roomLogoUploading: boolean;
-  roomLogoError: string | null;
-  onRoomLogoFileChange: (e: React.ChangeEvent<HTMLInputElement>) => void;
-  onRequestResetRoomLogo: () => void;
   t: (key: string, params?: Record<string, string>) => string;
 };
 
@@ -103,14 +87,6 @@ export default function RoomJoinSidebar({
   isStoppingRecording,
   onLogout,
   isLoggingOut,
-  roomLogoEnabled,
-  roomLogoCanEdit,
-  roomLogoPreviewUrl,
-  hasOwnRoomLogo,
-  roomLogoUploading,
-  roomLogoError,
-  onRoomLogoFileChange,
-  onRequestResetRoomLogo,
   t,
 }: RoomJoinSidebarProps) {
   // 段階E-5-1bの追加指示a(2026-11-25)。カード切り替え中はサイドバー全体
@@ -177,70 +153,6 @@ export default function RoomJoinSidebar({
         <p className="mb-4 rounded-lg border border-blue-800 bg-blue-900/40 px-3 py-2 text-xs text-blue-200">
           {billingNotice}
         </p>
-      )}
-
-      {/* ②-2(2026-11追加)。自分のルームでテンプレートに区画が1つ以上
-          あれば、プランに関係なくこのまとまり自体は出す(2026-11-26
-          指摘)。差し替えができるのはstandard・pro(roomLogoCanEdit)
-          だけで、それ以外は押せないボタン+プラン限定の注記にする。 */}
-      {roomLogoEnabled && (
-        <div className="mb-4">
-          <p className="mb-2 text-xs font-semibold text-slate-400">
-            {t("lobby.logoSectionTitle")}
-          </p>
-          <div className="mb-2 flex h-20 w-full items-center justify-center overflow-hidden rounded-lg border border-slate-600 bg-white">
-            {roomLogoPreviewUrl ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={roomLogoPreviewUrl}
-                alt=""
-                className="max-h-full max-w-full object-contain"
-              />
-            ) : (
-              <span className="text-xs text-slate-500">
-                {t("lobby.logoNone")}
-              </span>
-            )}
-          </div>
-          <div className="flex items-center gap-2">
-            <label
-              className={`rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 ${
-                roomLogoCanEdit
-                  ? "cursor-pointer hover:bg-slate-800"
-                  : "cursor-not-allowed opacity-50"
-              }`}
-            >
-              {roomLogoUploading
-                ? t("lobby.logoUploading")
-                : t("lobby.logoUploadButton")}
-              <input
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                disabled={roomLogoUploading || !roomLogoCanEdit}
-                onChange={onRoomLogoFileChange}
-              />
-            </label>
-            {roomLogoCanEdit && hasOwnRoomLogo && (
-              <button
-                type="button"
-                onClick={onRequestResetRoomLogo}
-                disabled={roomLogoUploading}
-                className="rounded-lg border border-slate-600 px-3 py-1.5 text-xs font-semibold text-slate-200 hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-60"
-              >
-                {t("lobby.logoResetButton")}
-              </button>
-            )}
-          </div>
-          <p className="mt-1 text-[10px] text-slate-500">
-            {roomLogoCanEdit
-              ? t("lobby.logoChangeNotice")
-              : t("lobby.logoPlanRestricted")}
-          </p>
-          {roomLogoCanEdit && roomLogoError && (
-            <p className="mt-1 text-[10px] text-red-400">{roomLogoError}</p>
-          )}
-        </div>
       )}
 
       <div className="mb-4">

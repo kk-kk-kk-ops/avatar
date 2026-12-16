@@ -118,17 +118,16 @@ const ja: Record<string, string> = {
   // 段階E-5-1bの見直し(2026-11-25)。入室前の左サイドバーの見出し用
   // (メンバーのルームを選んでいる時、管理者名で表示する)。
   "lobby.roomOfOwner": "{name}のルーム",
-  // ②-2(2026-11追加)。ロビーのロゴ差し替えのまとまり(自分のルームで
-  // テンプレートに区画が1つ以上あれば表示。差し替え自体はstandard・pro
-  // のみ、2026-11-26見直し)。
+  // ②-2(2026-11追加、2026-12-16見直し)。「招待・ルーム・ロゴ」画面の
+  // ロゴ差し替えのまとまり(自分のルームでテンプレートに区画が1つ以上
+  // あれば表示。差し替え自体はstandard・proのみ)。ロビー側のまとまりは
+  // 2026-12-16に削除し、ここはそちらと共有していた分だけ残した。
   "lobby.logoSectionTitle": "ルーム内ロゴ",
   "lobby.logoNone": "ロゴなし",
   "lobby.logoUploadButton": "変更",
   "lobby.logoUploading": "アップロード中...",
   "lobby.logoResetButton": "デフォルトに戻す",
-  "lobby.logoChangeNotice":
-    "ロゴの変更は、次にルームに入った時から反映されます",
-  "lobby.logoPlanRestricted": "※スタンダード・プロプランのみ利用可能",
+  "lobby.logoPlanRestricted": "ロゴの変更はスタンダード・プロプランでご利用いただけます",
   "lobby.resetRoomLogoConfirm": "デフォルトのロゴに戻しますがよろしいですか?",
 
   "roomList.yourRoomBadge": "あなたのルーム",
@@ -443,7 +442,7 @@ const ja: Record<string, string> = {
   "room.occupantsBlockOfflineConfirm":
     "{name}さんを、管理者が解除するまで入室できないようにします。よろしいですか?",
 
-  "room.inviteRoomModalTitle": "招待・ルーム",
+  "room.inviteRoomModalTitle": "招待・ルーム・ロゴ",
   "room.roomDesignChangeConfirm":
     "あなたを含め、今ルームにいる全員がいったん退出し、画面が再読み込みされます。よろしいですか?",
   "room.billingModalTitle": "お支払い・プラン",
@@ -677,8 +676,6 @@ const en: Record<string, string> = {
   "lobby.logoUploadButton": "Change",
   "lobby.logoUploading": "Uploading...",
   "lobby.logoResetButton": "Reset to default",
-  "lobby.logoChangeNotice":
-    "Logo changes take effect the next time you enter the room",
   "lobby.logoPlanRestricted": "* Available on the Standard and Pro plans only",
   "lobby.resetRoomLogoConfirm": "Reset to the default logo?",
 
@@ -987,7 +984,7 @@ const en: Record<string, string> = {
   "room.occupantsBlockOfflineConfirm":
     "This will prevent {name} from joining until an admin allows it. Are you sure?",
 
-  "room.inviteRoomModalTitle": "Invite & Room",
+  "room.inviteRoomModalTitle": "Invite, Room & Logo",
   "room.roomDesignChangeConfirm":
     "This will disconnect everyone currently in the room, including you, and the page will reload. Are you sure?",
   "room.billingModalTitle": "Billing & Plan",
